@@ -269,4 +269,5 @@ mountAll();
   getSingleDomController: () => singleDomCtrl,
   remount: mountAll,
   updateStats,
+  justify,
 };

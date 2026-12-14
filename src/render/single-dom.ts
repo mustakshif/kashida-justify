@@ -1,9 +1,6 @@
 import type { LineLayout } from '../types';
-import {
-  appendMergedInlineItems,
-  type RenderableItem,
-  type TokenMetadata,
-} from './inline-tree';
+import type { TokenMetadata } from './inline-tree';
+import { renderLines } from './lines';
 
 export interface SingleDomRenderer {
   render(
@@ -56,89 +53,13 @@ export function createSingleDomRenderer(
     targetWidth: number,
     tokens: TokenMetadata[]
   ): void {
+    const hostWordSpacing = parseFloat(getComputedStyle(hostEl).wordSpacing) || 0;
     const frag = document.createDocumentFragment();
-    let pendingItems: RenderableItem[] = [];
-    let hasEmittedChunk = false;
-
-    function flushPending(): void {
-      if (pendingItems.length === 0) return;
-      if (hasEmittedChunk) {
-        frag.appendChild(document.createTextNode(' '));
-      }
-      appendMergedInlineItems(frag, pendingItems, {
-        disablePointerEvents: false,
-      });
-      pendingItems = [];
-      hasEmittedChunk = true;
-    }
-
-    let tokenOffset = 0;
-
-    for (let m = 0; m < lines.length; m++) {
-      const line = lines[m]!;
-
-      let isEarlyBreak = false;
-      if (!line.isLastLine && m < lines.length - 1) {
-        const nextLine = lines[m + 1]!;
-        const nextWord = nextLine.words[0];
-        if (nextWord) {
-          const nextOpt = nextLine.selectedOptions[0] ?? null;
-          const nextWordTotalW =
-            nextWord.baseWidth + (nextOpt ? nextOpt.deltaWidth : 0);
-          if (
-            line.stretchedLineWidth + spaceWidth + nextWordTotalW <=
-            targetWidth + 1
-          ) {
-            isEarlyBreak = true;
-          }
-        }
-      }
-
-      const lineItems: RenderableItem[] = [];
-      for (let i = 0; i < line.words.length; i++) {
-        const word = line.words[i]!;
-        const opt = line.selectedOptions[i] ?? null;
-        const meta = tokens[tokenOffset + i];
-        const ancestors = meta ? meta.ancestors : [];
-
-        let leaf: Node;
-        if (opt !== null) {
-          const rendered = opt.renderVisual(word.raw);
-          leaf =
-            typeof rendered === 'string'
-              ? document.createTextNode(rendered)
-              : rendered;
-        } else {
-          leaf = document.createTextNode(word.raw);
-        }
-        lineItems.push({ leaf, ancestors });
-      }
-
-      if (isEarlyBreak) {
-        flushPending();
-        if (hasEmittedChunk) {
-          frag.appendChild(document.createTextNode(' '));
-        }
-        const gaps = Math.max(1, line.words.length - 1);
-        const safeSpacing = Math.max(
-          0,
-          (targetWidth - 0.6 - line.stretchedLineWidth) / gaps
-        );
-        const span = document.createElement('span');
-        span.style.wordSpacing = `${safeSpacing.toFixed(2)}px`;
-        appendMergedInlineItems(span, lineItems, {
-          disablePointerEvents: false,
-        });
-        frag.appendChild(span);
-        hasEmittedChunk = true;
-      } else {
-        pendingItems.push(...lineItems);
-      }
-
-      tokenOffset += line.words.length;
-    }
-
-    flushPending();
+    renderLines(frag, lines, spaceWidth, targetWidth, tokens, {
+      kind: 'visual',
+      disablePointerEvents: false,
+      keepIds: true,
+    }, hostWordSpacing);
     hostEl.replaceChildren(frag);
   }
 

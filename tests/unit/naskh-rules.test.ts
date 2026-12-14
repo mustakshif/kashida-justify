@@ -109,4 +109,22 @@ describe('naskh-rules', () => {
     expect(findBestKashidaSlot('2026')).toBeNull();
     expect(findBestKashidaSlot('...')).toBeNull();
   });
+
+  it('never stretches inside or right after an article that carries proclitics', () => {
+    // Article followed by a right-joining letter: the only joins are inside the prefix
+    for (const word of ['بالدار', 'كالورد', 'للدار', 'فبالدار']) {
+      expect(findBestKashidaSlot(word), word).toBeNull();
+    }
+    // Elsewhere the slot still falls after the article
+    for (const [word, expected] of [
+      ['بالكتاب', 'بالكتـاب'],
+      ['وللكتاب', 'وللكتـاب'],
+      ['كالعادة', 'كالعـادة'],
+    ] as const) {
+      const slot = findBestKashidaSlot(word)!;
+      expect(injectTatweels(word, slot.insertAt, 1)).toBe(expected);
+    }
+    // Plain words starting with a proclitic letter are unaffected
+    expect(injectTatweels('بيتهم', findBestKashidaSlot('بيتهم')!.insertAt, 1)).toBe('بيتهـم');
+  });
 });

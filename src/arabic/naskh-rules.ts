@@ -4,6 +4,7 @@ import {
   extractCursiveRuns,
   hasArabicLetter,
   parseClusters,
+  type LetterCluster,
 } from './joining';
 
 export interface KashidaSlot {
@@ -17,12 +18,50 @@ const SAD_SET = new Set(['ص', 'ض', 'ط', 'ظ']);
 const HIGH_FINAL = new Set('ةهتثبيىكفقشسصضطظعغحخج'.split(''));
 const TOP_FINAL = new Set('ةهتثبيىكفق'.split(''));
 
+const CONJ_PROCLITICS = new Set(['و', 'ف']);
+const PREP_PROCLITICS = new Set(['ب', 'ك', 'ل']);
+
+/**
+ * Returns the leading clusters that form an optional proclitic chain plus the definite
+ * article: (و|ف)? (ب|ك|ل)? ال, or the contracted (و|ف)? لل. Empty if there is none.
+ * Requires at least one letter after the article, so short words like `بال` are untouched.
+ */
+function findArticlePrefix(arabic: LetterCluster[]): LetterCluster[] {
+  let idx = 0;
+  if (idx < arabic.length && CONJ_PROCLITICS.has(arabic[idx]!.base)) idx++;
+  let prep: string | null = null;
+  if (idx < arabic.length && PREP_PROCLITICS.has(arabic[idx]!.base)) {
+    prep = arabic[idx]!.base;
+    idx++;
+  }
+
+  const candidates: number[] = [];
+  // Full article ال after the proclitics (also covers the bare ال with idx === 0)
+  if (
+    ALEF_SET.has(arabic[idx]?.base ?? '') &&
+    arabic[idx + 1]?.base === 'ل'
+  ) {
+    candidates.push(idx + 1);
+  }
+  // Contracted لل: preposition ل followed directly by the article's ل
+  if (prep === 'ل' && arabic[idx]?.base === 'ل') {
+    candidates.push(idx);
+  }
+  for (const lamIdx of candidates) {
+    if (lamIdx + 1 < arabic.length) {
+      return arabic.slice(0, lamIdx + 1);
+    }
+  }
+  return [];
+}
+
 /**
  * Scans an Arabic word for the highest-priority Naskh Kashida insertion slot.
  * Enforces orthographic constraints:
  * - Never stretches 2-letter particles (`في`, `من`, `بل`, `عن`, `لا`).
  * - Never splits mandatory Lam-Alef (`لا`).
- * - Never stretches immediately after the leading definite article `ال`.
+ * - Never stretches inside or right after a leading article, with or without proclitics
+ *   (`ال`, `بال`, `وال`, `فبال`, `لل`).
  * - Never inserts after right-joining or final letters.
  * - Supports 3+-letter cursive runs as primary candidates, and 2-letter cursive runs
  *   in >=4-letter words (e.g. `جديد`, `تاريخ`, `قانون`, `توازن`) as secondary/fallback candidates.
@@ -46,14 +85,9 @@ export function findBestKashidaSlot(word: string): KashidaSlot | null {
     return null;
   }
 
-  // Detect leading definite article `ال` on the first two Arabic letter clusters
-  // (ignoring leading punctuation such as `«` or `(`).
-  const leadingLamCluster =
-    totalArabicLetters >= 3 &&
-    ALEF_SET.has(arabicClusters[0]!.base) &&
-    arabicClusters[1]!.base === 'ل'
-      ? arabicClusters[1]!
-      : null;
+  // Clusters belonging to a leading (proclitic +) definite article, e.g. ال، بال، وال، فبال، لل.
+  // No Kashida may follow any of them (ignoring leading punctuation such as `«` or `(`).
+  const articlePrefix = new Set(findArticlePrefix(arabicClusters));
 
   const lastArabicCluster = arabicClusters[totalArabicLetters - 1]!;
   let best: KashidaSlot | null = null;
@@ -73,8 +107,8 @@ export function findBestKashidaSlot(word: string): KashidaSlot | null {
           continue;
         }
 
-        // Hard forbid 2: never stretch immediately after leading definite article ال
-        if (leadingLamCluster !== null && left === leadingLamCluster) {
+        // Hard forbid 2: never stretch inside or right after a leading article (بال، وال، لل…)
+        if (articlePrefix.has(left)) {
           continue;
         }
 
@@ -116,7 +150,7 @@ export function findBestKashidaSlot(word: string): KashidaSlot | null {
       if (left.base === 'ل' && ALEF_SET.has(right.base)) {
         continue;
       }
-      if (leadingLamCluster !== null && left === leadingLamCluster) {
+      if (articlePrefix.has(left)) {
         continue;
       }
 

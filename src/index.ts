@@ -26,10 +26,12 @@ export {
 export {
   createFeatureProvider,
   createTatweelProvider,
+  mergeFeatureSettings,
   prepareParagraph,
   prepareStyledTokens,
   type StretchCandidate,
   type StretchProvider,
+  type StyledTokenFragment,
   type StyledTokenInput,
 } from './measure/providers';
 

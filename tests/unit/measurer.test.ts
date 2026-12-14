@@ -13,6 +13,12 @@ const dummyProfile: StyleProfile = {
   fontVariationSettings: 'normal',
   fontVariantLigatures: 'normal',
   fontVariantAlternates: 'normal',
+  fontKerning: 'auto',
+  fontOpticalSizing: 'auto',
+  textRendering: 'auto',
+  letterSpacing: 'normal',
+  wordSpacing: '0px',
+  textTransform: 'none',
   styleSignature: '16px Amiri|normal|normal|normal|normal',
   needsDomSandbox: false,
 };

@@ -124,7 +124,7 @@ export function layoutParagraph(
     return [];
   }
 
-  const maxGentleSpaceRatio = options?.maxGentleSpaceRatio ?? 1.25;
+  const maxGentleSpaceRatio = options?.maxGentleSpaceRatio ?? 1.22;
   const maxTerminalPerLine = options?.maxTerminalPerLine ?? 1;
   const safeGentleSpan = Math.max(0.08, maxGentleSpaceRatio - 1.0);
 
@@ -160,11 +160,15 @@ export function layoutParagraph(
         break;
       }
 
-      const isLastLine = j === n;
+      // A line ending at a forced break (<br>) is laid out like a paragraph's last line
+      const forcedBreak = words[j - 1]!.forcedBreakAfter === true;
+      const isLastLine = j === n || forcedBreak;
       if (isLastLine) {
         // Discourage single-word orphan/widow runts on the final line when avoidable
         const widowPenalty =
-          wordCount === 1 && n >= 5 && baseLineW < targetWidth * 0.38 ? 55 : 0;
+          j === n && wordCount === 1 && n >= 5 && baseLineW < targetWidth * 0.38
+            ? 55
+            : 0;
         const cost = baseDp + 8 + widowPenalty;
         if (cost < dp[j]!) {
           dp[j] = cost;
@@ -177,6 +181,7 @@ export function layoutParagraph(
             isLastLine: true,
           };
         }
+        if (forcedBreak) break; // no line may run past a forced break
         continue;
       }
 
@@ -193,17 +198,23 @@ export function layoutParagraph(
           ? (spaceWidth + extraWordSpacing) / spaceWidth
           : 1;
 
+      // A single-word line cannot be justified: its residual stays as one ragged blank.
+      // Price it like a single gap holding the whole residual, on the same scale as
+      // multi-word lines, so a half-empty line never looks cheaper than a wide space.
+      const badnessRatio =
+        gaps === 0 && spaceWidth > 0
+          ? (spaceWidth + residual) / spaceWidth
+          : spaceRatio;
+
       let badness = 0;
-      if (gaps === 0) {
-        if (residual > 2) {
-          badness += Math.pow(residual / 10, 2.6) * 80;
-        }
-      } else if (residual <= 3.5 || spaceRatio <= 1.12) {
+      if (gaps === 0 && residual <= 2) {
+        // Single word filling its line: free
+      } else if (residual <= 3.5 || badnessRatio <= 1.12) {
         // Sub-tatweel discrete quantization remainder: nearly free
-        badness += Math.max(0, spaceRatio - 1.0) * 6;
+        badness += Math.max(0, badnessRatio - 1.0) * 6;
       } else {
         // Macro unfilled space slack: penalize steeply to prevent white rivers
-        const excessRatio = Math.max(0, spaceRatio - 1.12);
+        const excessRatio = Math.max(0, badnessRatio - 1.12);
         badness += 1 + Math.pow(excessRatio / safeGentleSpan, 2.6) * 70;
       }
 

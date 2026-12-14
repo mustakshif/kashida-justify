@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// Node global available in the Playwright runner (the project has no @types/node)
+declare const process: { cwd(): string };
+
 test.describe('kashida-justify browser alignment, rich-text & WebFont resilience', () => {
   test('C-DOM aligns layers, merges multi-word <a> links, and suppresses interactive ink/underline leaks', async ({
     page,
@@ -225,4 +228,214 @@ test.describe('kashida-justify browser alignment, rich-text & WebFont resilience
     expect(result.hasRootAfterDestroy).toBe(false);
     expect(result.hasLinkAfterDestroy).toBe(true);
   });
+
+  test('rich inline content survives: no spaces at element boundaries, NBSP, <br>, <img>, ids, re-justify', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.waitForSelector('#cDomTarget [data-kashida-visual]');
+
+    const r = await page.evaluate(() => {
+      type Ctrl = { destroy: () => void };
+      const dbg = (window as unknown as {
+        __kashidaDebug: { justify: (el: HTMLElement, o?: object) => Ctrl };
+      }).__kashidaDebug;
+      const svg =
+        'data:image/svg+xml,' +
+        encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"/>');
+      const html =
+        'انظر <a href="#x" id="ref1">الرابط</a>، ثم كلمة<sup>1</sup> صفحة&nbsp;١٢ <b>ال</b>كتاب' +
+        `<br>سطر <img src="${svg}" width="20" height="10" alt="icon"> جديد تتميز الخطوط العربية بجمال اتصال حروفها`;
+      const norm = (t: string) => t.replace(/[ \t\n\r]+/g, ' ').trim();
+
+      function mount(): HTMLElement {
+        const el = document.createElement('p');
+        el.dir = 'rtl';
+        el.style.width = '260px';
+        el.innerHTML = html;
+        document.body.appendChild(el);
+        return el;
+      }
+
+      const cHost = mount();
+      const original = norm(cHost.textContent!);
+      dbg.justify(cHost);
+      dbg.justify(cHost); // second call must replace, not nest
+      const visual = cHost.querySelector<HTMLElement>('[data-kashida-visual]')!;
+      const interactive = cHost.querySelector<HTMLElement>('[data-kashida-interactive]')!;
+
+      const sHost = mount();
+      sHost.querySelector('a')!.id = 'ref2';
+      dbg.justify(sHost, { mode: 'single-dom' });
+
+      return {
+        original,
+        interactiveText: norm(interactive.textContent!),
+        visualText: norm(visual.textContent!.replace(/ـ/g, '')),
+        singleText: norm(sHost.textContent!.replace(/ـ/g, '')),
+        roots: cHost.querySelectorAll('[data-kashida-root]').length,
+        brs: [visual.querySelectorAll('br').length, interactive.querySelectorAll('br').length,
+          sHost.querySelectorAll('br').length],
+        imgs: [visual.querySelectorAll('img').length, interactive.querySelectorAll('img').length,
+          sHost.querySelectorAll('img').length],
+        ref1InInteractive: interactive.querySelectorAll('#ref1').length,
+        ref1Total: document.querySelectorAll('#ref1').length,
+        ref2: sHost.querySelectorAll('#ref2').length,
+      };
+    });
+
+    expect(r.interactiveText).toBe(r.original);
+    expect(r.visualText).toBe(r.original);
+    expect(r.singleText).toBe(r.original);
+    expect(r.original).toContain('الرابط،');
+    expect(r.original).toContain('صفحة ١٢');
+    expect(r.roots).toBe(1);
+    expect(r.brs).toEqual([1, 1, 1]);
+    expect(r.imgs).toEqual([1, 1, 1]);
+    expect(r.ref1InInteractive).toBe(1);
+    expect(r.ref1Total).toBe(1);
+    expect(r.ref2).toBe(1);
+  });
+
+  test('DOM lines match solver lines under scale() transforms and host spacing/stretch styles', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.waitForSelector('#cDomTarget [data-kashida-visual]');
+
+    const r = await page.evaluate(async () => {
+      type Line = {
+        words: Array<{ raw: string }>;
+        selectedOptions: Array<{ renderVisual: (w: string) => string | HTMLElement } | null>;
+      };
+      const dbg = (window as unknown as {
+        __kashidaDebug: {
+          justify: (el: HTMLElement, o?: object) => { getLastLayout: () => Line[] };
+        };
+      }).__kashidaDebug;
+
+      const scenarios = [
+        { name: 'scale', wrapper: 'transform: scale(0.8); transform-origin: top right', el: '' },
+        { name: 'word-spacing', wrapper: '', el: 'word-spacing: 3px' },
+        { name: 'kerning-off', wrapper: '', el: 'font-kerning: none' },
+      ];
+      const results: Record<string, { domLines: string[]; kpLines: string[] }> = {};
+      for (const sc of scenarios) {
+      const wrapper = document.createElement('div');
+      wrapper.style.cssText = sc.wrapper;
+      const el = document.createElement('p');
+      el.dir = 'rtl';
+      el.style.cssText = sc.el;
+      el.style.width = '269px';
+      el.textContent =
+        'تتميز الخطوط العربية بجمال اتصال حروفها وانسيابها على السطر، فلا تعتمد في ضبط الهوامش على توسيع الفراغات بين الكلمات فحسب، بل تستخدم الكشيدة لتمديد الوصلات المختارة بعناية تحفظ توازن الفقرة.';
+      wrapper.appendChild(el);
+      document.body.appendChild(wrapper);
+
+      const ctrl = dbg.justify(el, { observeResize: false });
+      const visual = el.querySelector<HTMLElement>('[data-kashida-visual]')!;
+
+      const items: Array<{ word: string; top: number }> = [];
+      const walker = document.createTreeWalker(visual, NodeFilter.SHOW_TEXT);
+      let n: Node | null;
+      while ((n = walker.nextNode())) {
+        const text = n.textContent ?? '';
+        const re = /\S+/g;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(text))) {
+          const range = document.createRange();
+          range.setStart(n, m.index);
+          range.setEnd(n, m.index + m[0].length);
+          items.push({ word: m[0], top: Math.round(range.getBoundingClientRect().top) });
+        }
+      }
+      const byTop = new Map<number, string[]>();
+      for (const it of items) {
+        let key = Array.from(byTop.keys()).find((k) => Math.abs(k - it.top) <= 3);
+        if (key === undefined) {
+          key = it.top;
+          byTop.set(key, []);
+        }
+        byTop.get(key)!.push(it.word);
+      }
+      const domLines = Array.from(byTop.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map((e) => e[1].join(' '));
+      const kpLines = ctrl.getLastLayout().map((line) =>
+        line.words
+          .map((w, i) => {
+            const opt = line.selectedOptions[i];
+            if (!opt) return w.raw;
+            const v = opt.renderVisual(w.raw);
+            return typeof v === 'string' ? v : v.textContent ?? w.raw;
+          })
+          .join(' ')
+      );
+      results[sc.name] = { domLines, kpLines };
+      }
+      return results;
+    });
+
+    for (const [name, res] of Object.entries(r)) {
+      expect(res.domLines, name).toEqual(res.kpLines);
+    }
+  });
+
+  test('a single-word early-break line still forces the wrap', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForSelector('#cDomTarget [data-kashida-visual]');
+    const linesModule = `/@fs${process.cwd()}/src/render/lines.ts`;
+
+    const tops = await page.evaluate(async (modulePath) => {
+      const { renderLines } = (await import(modulePath)) as {
+        renderLines: (...args: unknown[]) => void;
+      };
+      const token = (raw: string) => ({
+        raw,
+        fragments: [{ text: raw, ancestors: [], profile: null, atomic: null }],
+        profile: null,
+        breaksBefore: [],
+        breaksAfter: [],
+      });
+      const word = (raw: string, baseWidth: number) => ({
+        raw,
+        isArabic: true,
+        baseWidth,
+        options: [],
+      });
+      // DP decided: "كلمة" alone on line 1 although "أخرى" (40px) would still fit
+      const lines = [
+        { words: [word('كلمة', 30)], selectedOptions: [null], stretchedLineWidth: 30,
+          extraWordSpacing: 0, spaceRatio: 1, isLastLine: false },
+        { words: [word('أخرى', 40)], selectedOptions: [null], stretchedLineWidth: 40,
+          extraWordSpacing: 0, spaceRatio: 1, isLastLine: true },
+      ];
+      const el = document.createElement('p');
+      el.dir = 'rtl';
+      el.style.cssText = 'width: 260px; text-align: justify; margin: 0';
+      document.body.appendChild(el);
+      const frag = document.createDocumentFragment();
+      renderLines(frag, lines, 5, 260, [token('كلمة'), token('أخرى')],
+        { kind: 'visual', disablePointerEvents: false, keepIds: true }, 0);
+      el.appendChild(frag);
+
+      const topOf = (text: string) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let n: Node | null;
+        while ((n = walker.nextNode())) {
+          if (n.textContent === text) {
+            const r = document.createRange();
+            r.selectNodeContents(n);
+            return Math.round(r.getBoundingClientRect().top);
+          }
+        }
+        return -1;
+      };
+      return [topOf('كلمة'), topOf('أخرى')];
+    }, linesModule);
+
+    expect(tops[0]).toBeGreaterThanOrEqual(0);
+    expect(tops[1]).toBeGreaterThan(tops[0]!);
+  });
 });
+

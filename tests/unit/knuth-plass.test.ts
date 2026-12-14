@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { layoutParagraph } from '../../src/layout/knuth-plass';
 import type { StyleProfile, TextMeasurer } from '../../src/measure/measurer';
-import { prepareParagraph } from '../../src/measure/providers';
+import { createTatweelProvider, prepareParagraph } from '../../src/measure/providers';
+import type { PreparedWord } from '../../src/types';
 
 const dummyProfile: StyleProfile = {
   font: '16px Amiri',
@@ -14,6 +15,12 @@ const dummyProfile: StyleProfile = {
   fontVariationSettings: 'normal',
   fontVariantLigatures: 'normal',
   fontVariantAlternates: 'normal',
+  fontKerning: 'auto',
+  fontOpticalSizing: 'auto',
+  textRendering: 'auto',
+  letterSpacing: 'normal',
+  wordSpacing: '0px',
+  textTransform: 'none',
   styleSignature: '16px Amiri|normal|normal|normal|normal',
   needsDomSandbox: false,
 };
@@ -124,5 +131,40 @@ describe('knuth-plass solver', () => {
     }
     const elapsedPerRun = (performance.now() - start) / runs;
     expect(elapsedPerRun).toBeLessThan(1.5);
+  });
+
+  it('prefers one wide gap over stranding a single word on a half-empty line', () => {
+    // Base widths captured from Cairo 16px at a 201px content width (playground "bidi"
+    // sample). الحديثة is rounded up so "وتقنيات OpenType الحديثة" just misses the
+    // 200.5px limit, as it did in the browser. Each Tatweel adds ~4.76px; penalties
+    // come from the real Tatweel provider.
+    const provider = createTatweelProvider(5);
+    const captured: Array<[string, number]> = [
+      ['يدعم', 39.0], ['معيار', 40.5], ['W3C', 37.8], ['ALREQ', 55.0],
+      ['وتقنيات', 59.4], ['OpenType', 78.8], ['الحديثة', 54.0], ['ضبط', 36.3],
+      ['الفقرات', 60.4], ['العربية', 49.8], ['في', 24.5], ['عام', 28.7],
+      ['2026', 42.6], ['دون', 32.2], ['تشويه', 48.4], ['المسافات،', 81.5],
+      ['مع', 24.2], ['الحفاظ', 54.1], ['على', 31.2], ['توافق', 49.7],
+      ['البحث', 42.9], ['والقراءة', 65.1], ['عبر', 22.5], ['المتصفحات', 89.2],
+      ['المختلفة.', 73.3],
+    ];
+    const words: PreparedWord[] = captured.map(([raw, baseWidth]) => ({
+      raw,
+      isArabic: /[\u0600-\u06FF]/.test(raw),
+      baseWidth,
+      options: provider.getCandidates(raw).map((c, i) => ({
+        deltaWidth: 4.76 * (i + 1),
+        penalty: c.penalty,
+        renderVisual: c.renderVisual,
+      })),
+    }));
+    const lines = layoutParagraph(
+      { words, spaceWidth: 4.18, styleSignature: 'test' },
+      201,
+      { maxGentleSpaceRatio: 1.22 }
+    );
+    for (const line of lines.slice(0, -1)) {
+      expect(line.words.length, line.words.map((w) => w.raw).join(' ')).toBeGreaterThan(1);
+    }
   });
 });

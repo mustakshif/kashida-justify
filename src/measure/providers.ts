@@ -1,4 +1,5 @@
 import { ARABIC_LETTER_RE, hasArabicLetter, parseClusters } from '../arabic/joining';
+import { BREAKABLE_SPACE_RE, distributeInsertions } from '../text/fragments';
 import { findBestKashidaSlot, injectTatweels } from '../arabic/naskh-rules';
 import type {
   JustifyOptions,
@@ -23,9 +24,23 @@ export interface StretchProvider {
   getCandidates(word: string): StretchCandidate[];
 }
 
+export interface StyledTokenFragment {
+  text: string;
+  profile: StyleProfile;
+  /** Fixed advance for atomic (text-less) inline elements; `text` is then a placeholder */
+  fixedWidth?: number;
+}
+
 export interface StyledTokenInput {
   raw: string;
   profile: StyleProfile;
+  /**
+   * Pieces of a word that spans several inline elements (concatenated texts === raw).
+   * Omit for a single uniformly styled piece.
+   */
+  fragments?: StyledTokenFragment[];
+  /** A forced line break (`<br>`) follows this word */
+  forcedBreakAfter?: boolean;
 }
 
 const TERMINAL_BOWL_LETTERS = new Set('نيىسشصضقلبتثفك'.split(''));
@@ -116,9 +131,36 @@ export function createFeatureProvider(featureTag: string): StretchProvider {
   };
 }
 
+/** Appends `"tag" 1` to existing feature settings instead of replacing them. */
+export function mergeFeatureSettings(base: string, tag: string): string {
+  const addition = `"${tag}" 1`;
+  return !base || base === 'normal' ? addition : `${base}, ${addition}`;
+}
+
+interface MeasureUnit {
+  text: string;
+  profile: StyleProfile;
+  fixedWidth?: number;
+}
+
+const ZWJ = '\u200D';
+
+/** True when the word must be measured piecewise (mixed styles or atomic pieces). */
+function isMixed(token: StyledTokenInput): boolean {
+  const frags = token.fragments;
+  if (!frags || frags.length <= 1) return false;
+  return frags.some(
+    (f) =>
+      f.fixedWidth !== undefined ||
+      f.profile.styleSignature !== token.profile.styleSignature
+  );
+}
+
 /**
  * Prepares per-token styled words (respecting inline bold/link/feature overrides),
  * batching measurements per distinct StyleProfile and applying the monotonicity guard.
+ * Words spanning differently styled elements are measured piece by piece; neighbouring
+ * text pieces get a zero-width joiner so letters keep their joined (medial/final) forms.
  */
 export function prepareStyledTokens(
   tokens: StyledTokenInput[],
@@ -136,28 +178,76 @@ export function prepareStyledTokens(
 
   const maxTatweels = options?.maxTatweelsPerWord ?? 3;
   const tatweelProvider = createTatweelProvider(maxTatweels);
-  const featureProvider = options?.terminalFeature
-    ? createFeatureProvider(options.terminalFeature)
-    : null;
+  const featureTag = options?.terminalFeature;
+  const featureProvider = featureTag ? createFeatureProvider(featureTag) : null;
 
   const candidateCache = new Map<
     string,
     { tatweel: StretchCandidate[]; feature: StretchCandidate[] }
   >();
 
-  // Group strings to measure by StyleProfile signature
   const profileGroups = new Map<
     string,
-    { profile: StyleProfile; strings: Set<string>; featureStrings: Set<string> }
+    { profile: StyleProfile; strings: Set<string> }
   >();
+  const featureProfiles = new Map<string, StyleProfile>();
 
   function ensureGroup(p: StyleProfile) {
     let g = profileGroups.get(p.styleSignature);
     if (!g) {
-      g = { profile: p, strings: new Set(), featureStrings: new Set() };
+      g = { profile: p, strings: new Set() };
       profileGroups.set(p.styleSignature, g);
     }
     return g;
+  }
+
+  function featureProfileOf(p: StyleProfile): StyleProfile {
+    let fp = featureProfiles.get(p.styleSignature);
+    if (!fp) {
+      fp = {
+        ...p,
+        fontFeatureSettings: mergeFeatureSettings(p.fontFeatureSettings, featureTag!),
+        styleSignature: `${p.styleSignature}|feat:${featureTag}`,
+        needsDomSandbox: true,
+      };
+      featureProfiles.set(p.styleSignature, fp);
+    }
+    return fp;
+  }
+
+  /** Splits `text` (raw with insertions) into measurable units for this token. */
+  function unitsFor(
+    token: StyledTokenInput,
+    text: string,
+    feature: boolean
+  ): MeasureUnit[] {
+    const prof = (p: StyleProfile) => (feature ? featureProfileOf(p) : p);
+    if (!isMixed(token)) {
+      return [{ text, profile: prof(token.profile) }];
+    }
+    const frags = token.fragments!;
+    const pieces = distributeInsertions(
+      frags.map((f) => f.text),
+      text
+    );
+    return frags.map((f, idx) => {
+      if (f.fixedWidth !== undefined) {
+        return { text: f.text, profile: f.profile, fixedWidth: f.fixedWidth };
+      }
+      const prevText = idx > 0 && frags[idx - 1]!.fixedWidth === undefined;
+      const nextText =
+        idx < frags.length - 1 && frags[idx + 1]!.fixedWidth === undefined;
+      return {
+        text: (prevText ? ZWJ : '') + pieces[idx]! + (nextText ? ZWJ : ''),
+        profile: prof(f.profile),
+      };
+    });
+  }
+
+  function request(units: MeasureUnit[]): void {
+    for (const u of units) {
+      if (u.fixedWidth === undefined) ensureGroup(u.profile).strings.add(u.text);
+    }
   }
 
   const rootGroup = ensureGroup(rootProfile);
@@ -165,10 +255,7 @@ export function prepareStyledTokens(
   rootGroup.strings.add('اا');
   rootGroup.strings.add(' ');
 
-  for (const token of tokens) {
-    const group = ensureGroup(token.profile);
-    group.strings.add(token.raw);
-
+  const plans = tokens.map((token) => {
     let cands = candidateCache.get(token.raw);
     if (!cands) {
       cands = {
@@ -177,40 +264,32 @@ export function prepareStyledTokens(
       };
       candidateCache.set(token.raw, cands);
     }
-
-    for (const c of cands.tatweel) {
-      group.strings.add(c.measureText);
-    }
-    for (const c of cands.feature) {
-      group.featureStrings.add(c.measureText);
-    }
-  }
+    const base = unitsFor(token, token.raw, false);
+    const tatweel = cands.tatweel.map((c) => unitsFor(token, c.measureText, false));
+    const feature = cands.feature.map((c) => unitsFor(token, c.measureText, true));
+    request(base);
+    tatweel.forEach(request);
+    feature.forEach(request);
+    return { cands, base, tatweel, feature };
+  });
 
   const widthsBySig = new Map<string, Map<string, number>>();
-  const featureWidthsBySig = new Map<string, Map<string, number>>();
-
   for (const [sig, group] of profileGroups) {
     widthsBySig.set(
       sig,
       measurer.measureBatch(Array.from(group.strings), group.profile)
     );
-    if (
-      featureProvider &&
-      options?.terminalFeature &&
-      group.featureStrings.size > 0
-    ) {
-      const featureProfile: StyleProfile = {
-        ...group.profile,
-        fontFeatureSettings: `"${options.terminalFeature}" 1`,
-        styleSignature: `${group.profile.styleSignature}|feat:${options.terminalFeature}`,
-        needsDomSandbox: true,
-      };
-      featureWidthsBySig.set(
-        sig,
-        measurer.measureBatch(Array.from(group.featureStrings), featureProfile)
-      );
-    }
   }
+
+  const widthOf = (units: MeasureUnit[]): number =>
+    units.reduce(
+      (sum, u) =>
+        sum +
+        (u.fixedWidth ??
+          widthsBySig.get(u.profile.styleSignature)?.get(u.text) ??
+          0),
+      0
+    );
 
   const rootWidths = widthsBySig.get(rootProfile.styleSignature)!;
   const pairWithSpace = rootWidths.get('ا ا') ?? 0;
@@ -226,22 +305,25 @@ export function prepareStyledTokens(
   const preparedCache = new Map<string, PreparedWord>();
   const words: PreparedWord[] = [];
 
-  for (const token of tokens) {
-    const key = `${token.profile.styleSignature}\0${token.raw}`;
+  tokens.forEach((token, tokenIdx) => {
+    const key = isMixed(token)
+      ? token
+          .fragments!.map(
+            (f) => `${f.fixedWidth ?? ''}\u0001${f.profile.styleSignature}\u0001${f.text}`
+          )
+          .join('\u0002')
+      : `${token.profile.styleSignature}\0${token.raw}`;
     let pw = preparedCache.get(key);
     if (!pw) {
-      const widths = widthsBySig.get(token.profile.styleSignature)!;
-      const featureWidths = featureWidthsBySig.get(token.profile.styleSignature);
-      const baseWidth = widths.get(token.raw) ?? 0;
-      const isArabic = hasArabicLetter(token.raw);
-      const entry = candidateCache.get(token.raw)!;
+      const plan = plans[tokenIdx]!;
+      const baseWidth = widthOf(plan.base);
       const stretchOptions: StretchOption[] = [];
 
       // Monotonicity guard for Tatweel candidates
       let prevWidth = baseWidth;
-      for (let i = 0; i < entry.tatweel.length; i++) {
-        const cand = entry.tatweel[i]!;
-        const measured = widths.get(cand.measureText) ?? 0;
+      for (let i = 0; i < plan.cands.tatweel.length; i++) {
+        const cand = plan.cands.tatweel[i]!;
+        const measured = widthOf(plan.tatweel[i]!);
         if (i === 0) {
           if (measured <= baseWidth + 1.0) {
             break;
@@ -258,31 +340,40 @@ export function prepareStyledTokens(
         });
       }
 
-      if (featureWidths) {
-        for (const cand of entry.feature) {
-          const measured = featureWidths.get(cand.measureText) ?? 0;
-          if (measured > baseWidth + 1.5) {
-            stretchOptions.push({
-              deltaWidth: measured - baseWidth,
-              penalty: cand.penalty,
-              quotaGroup: cand.quotaGroup,
-              renderVisual: cand.renderVisual,
-            });
-          }
+      const mergedFeatures = featureTag
+        ? mergeFeatureSettings(token.profile.fontFeatureSettings, featureTag)
+        : '';
+      plan.cands.feature.forEach((cand, i) => {
+        const measured = widthOf(plan.feature[i]!);
+        if (measured > baseWidth + 1.5) {
+          stretchOptions.push({
+            deltaWidth: measured - baseWidth,
+            penalty: cand.penalty,
+            quotaGroup: cand.quotaGroup,
+            // Keep the word's inherited features active alongside the terminal feature
+            renderVisual: (rawWord: string) => {
+              const rendered = cand.renderVisual(rawWord);
+              if (typeof rendered !== 'string') {
+                rendered.style.fontFeatureSettings = mergedFeatures;
+              }
+              return rendered;
+            },
+          });
         }
-      }
+      });
 
       stretchOptions.sort((a, b) => a.deltaWidth - b.deltaWidth);
       pw = {
         raw: token.raw,
-        isArabic,
+        isArabic: hasArabicLetter(token.raw),
         baseWidth,
         options: stretchOptions,
       };
       preparedCache.set(key, pw);
     }
-    words.push(pw);
-  }
+    // The cached word is shared between occurrences; the break flag is per occurrence
+    words.push(token.forcedBreakAfter ? { ...pw, forcedBreakAfter: true } : pw);
+  });
 
   return {
     words,
@@ -300,7 +391,7 @@ export function prepareParagraph(
   measurer: TextMeasurer,
   options?: JustifyOptions
 ): PreparedParagraph {
-  const rawWords = text.trim().split(/\s+/).filter(Boolean);
+  const rawWords = text.split(BREAKABLE_SPACE_RE).filter(Boolean);
   const tokens: StyledTokenInput[] = rawWords.map((raw) => ({ raw, profile }));
   return prepareStyledTokens(tokens, profile, measurer, options);
 }

@@ -23,6 +23,8 @@ export interface PreparedWord {
   baseWidth: number;
   /** 按 deltaWidth 严格单调递增排列的延伸档位；刚性词为空数组 */
   options: StretchOption[];
+  /** A forced line break (`<br>`) follows this word: it always ends a line */
+  forcedBreakAfter?: boolean;
 }
 
 export interface PreparedParagraph {

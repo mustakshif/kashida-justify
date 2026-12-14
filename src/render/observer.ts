@@ -4,7 +4,7 @@ import {
   type StyleProfile,
   type TextMeasurer,
 } from '../measure/measurer';
-import { prepareStyledTokens } from '../measure/providers';
+import { prepareStyledTokens, type StyledTokenInput } from '../measure/providers';
 import type {
   JustifyController,
   JustifyOptions,
@@ -28,25 +28,59 @@ function getSharedMeasurer(): TextMeasurer {
   return sharedMeasurer;
 }
 
+/**
+ * Layout (untransformed) content-box width in px. `getBoundingClientRect()` keeps sub-pixel
+ * precision but includes CSS transforms such as `scale()`; when it disagrees with the
+ * integer `offsetWidth` by a pixel or more, a transform is in play and `offsetWidth` wins.
+ * A vertical scrollbar is excluded too.
+ */
 function getContentBoxWidth(el: HTMLElement): number {
-  const rect = el.getBoundingClientRect();
+  const rectWidth = el.getBoundingClientRect().width;
+  const borderBox =
+    Math.abs(rectWidth - el.offsetWidth) < 1 ? rectWidth : el.offsetWidth;
   const cs = getComputedStyle(el);
   const pl = parseFloat(cs.paddingLeft) || 0;
   const pr = parseFloat(cs.paddingRight) || 0;
   const bl = parseFloat(cs.borderLeftWidth) || 0;
   const br = parseFloat(cs.borderRightWidth) || 0;
-  return Math.max(0, rect.width - pl - pr - bl - br);
+  const scrollbar = Math.max(0, el.offsetWidth - el.clientWidth - bl - br);
+  return Math.max(0, borderBox - pl - pr - bl - br - scrollbar);
 }
+
+function toStyledInputs(tokens: TokenMetadata[]): StyledTokenInput[] {
+  return tokens.map((t) => ({
+    raw: t.raw,
+    profile: t.profile,
+    fragments:
+      t.fragments.length > 1 || t.fragments[0]?.atomic
+        ? t.fragments.map((f) => ({
+            text: f.text,
+            profile: f.profile,
+            fixedWidth: f.atomic ? f.atomic.width : undefined,
+          }))
+        : undefined,
+    forcedBreakAfter: t.breaksAfter.length > 0,
+  }));
+}
+
+/** Live controllers by host element, so a second justify() call replaces the first. */
+const activeControllers = new WeakMap<HTMLElement, JustifyController>();
 
 /**
  * Applies Arabic Kashida paragraph justification to `el`.
  * Defaults to `C-DOM` dual-layer mode so selection, find-in-page, and
  * screen readers interact exclusively with clean, unmodified text.
+ *
+ * The paragraph's children are rebuilt from clones: event listeners and JS references
+ * attached to the original inline elements do not carry over (attach them to `el` via
+ * delegation instead). Calling `justify()` again on the same element destroys the
+ * previous controller first.
  */
 export function justify(
   el: HTMLElement,
   options?: JustifyOptions
 ): JustifyController {
+  activeControllers.get(el)?.destroy();
   const mode = options?.mode ?? 'c-dom';
   const originalHTML = el.innerHTML;
   const originalTextAlign = el.style.textAlign;
@@ -55,7 +89,7 @@ export function justify(
   const measurer = getSharedMeasurer();
   let currentRootProfile: StyleProfile = initialRootProfile;
   let prepared: PreparedParagraph = prepareStyledTokens(
-    tokens,
+    toStyledInputs(tokens),
     currentRootProfile,
     measurer,
     options
@@ -124,7 +158,7 @@ export function justify(
       attemptedFontSpecs.clear();
     }
     prepared = prepareStyledTokens(
-      tokens,
+      toStyledInputs(tokens),
       currentRootProfile,
       measurer,
       options
@@ -194,13 +228,18 @@ export function justify(
       document.fonts.removeEventListener('loadingdone', onFontLoadingDone);
     }
     renderer.destroy();
+    if (activeControllers.get(el) === controller) {
+      activeControllers.delete(el);
+    }
   }
 
-  return {
+  const controller: JustifyController = {
     relayout,
     reprepare,
     getLastLayout: () => lastLines,
     getPrepared: () => prepared,
     destroy,
   };
+  activeControllers.set(el, controller);
+  return controller;
 }

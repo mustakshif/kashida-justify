@@ -9,6 +9,12 @@ export interface StyleProfile {
   fontVariationSettings: string;
   fontVariantLigatures: string;
   fontVariantAlternates: string;
+  fontKerning: string;
+  fontOpticalSizing: string;
+  textRendering: string;
+  letterSpacing: string;
+  wordSpacing: string;
+  textTransform: string;
   styleSignature: string;
   needsDomSandbox: boolean;
 }
@@ -61,20 +67,43 @@ export function extractStyleProfile(el: HTMLElement): StyleProfile {
   const fontVariationSettings = cs.fontVariationSettings || 'normal';
   const fontVariantLigatures = cs.fontVariantLigatures || 'normal';
   const fontVariantAlternates = cs.fontVariantAlternates || 'normal';
+  const fontKerning = cs.fontKerning || 'auto';
+  const fontOpticalSizing = cs.fontOpticalSizing || 'auto';
+  const textRendering = cs.textRendering || 'auto';
+  const letterSpacing = cs.letterSpacing || 'normal';
+  const wordSpacing = cs.wordSpacing || '0px';
+  const textTransform = cs.textTransform || 'none';
 
+  // The Canvas fast path only honours the `font` shorthand built above. Anything else
+  // that changes advance widths must be measured in the DOM sandbox.
   const needsDomSandbox =
     fontFeatureSettings !== 'normal' ||
     fontVariationSettings !== 'normal' ||
-    fontVariantAlternates !== 'normal';
+    fontVariantAlternates !== 'normal' ||
+    fontVariantLigatures !== 'normal' ||
+    (fontStretch !== 'normal' && fontStretch !== '100%') ||
+    fontKerning !== 'auto' ||
+    fontOpticalSizing !== 'auto' ||
+    textRendering !== 'auto' ||
+    (letterSpacing !== 'normal' && parseFloat(letterSpacing) !== 0) ||
+    parseFloat(wordSpacing) !== 0 ||
+    textTransform !== 'none';
 
   const fontFingerprint = getFontLoadFingerprint(cleanFont);
 
   const styleSignature = [
     cleanFont,
+    fontStretch,
     fontFeatureSettings,
     fontVariationSettings,
     fontVariantLigatures,
     fontVariantAlternates,
+    fontKerning,
+    fontOpticalSizing,
+    textRendering,
+    letterSpacing,
+    wordSpacing,
+    textTransform,
     fontFingerprint,
   ].join('|');
 
@@ -89,6 +118,12 @@ export function extractStyleProfile(el: HTMLElement): StyleProfile {
     fontVariationSettings,
     fontVariantLigatures,
     fontVariantAlternates,
+    fontKerning,
+    fontOpticalSizing,
+    textRendering,
+    letterSpacing,
+    wordSpacing,
+    textTransform,
     styleSignature,
     needsDomSandbox,
   };
@@ -203,6 +238,13 @@ export function createBrowserMeasurer(): TextMeasurer {
     sandbox.style.fontVariationSettings = profile.fontVariationSettings;
     sandbox.style.fontVariantLigatures = profile.fontVariantLigatures;
     sandbox.style.fontVariantAlternates = profile.fontVariantAlternates;
+    // Set explicitly: the sandbox lives under <body> and would otherwise inherit body's values
+    sandbox.style.fontKerning = profile.fontKerning;
+    sandbox.style.fontOpticalSizing = profile.fontOpticalSizing;
+    sandbox.style.textRendering = profile.textRendering;
+    sandbox.style.letterSpacing = profile.letterSpacing;
+    sandbox.style.wordSpacing = profile.wordSpacing;
+    sandbox.style.textTransform = profile.textTransform;
 
     const frag = document.createDocumentFragment();
     const spans: HTMLSpanElement[] = new Array(uncached.length);
@@ -211,6 +253,9 @@ export function createBrowserMeasurer(): TextMeasurer {
       span.style.whiteSpace = 'pre';
       span.textContent = uncached[i]!;
       spans[i] = span;
+      // Browsers shape Arabic across adjacent inline elements: without a separator the
+      // last letter of one word would join the first letter of the next and skew widths.
+      if (i > 0) frag.appendChild(document.createTextNode(' '));
       frag.appendChild(span);
     }
     sandbox.appendChild(frag);
