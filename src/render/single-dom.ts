@@ -7,7 +7,8 @@ export interface SingleDomRenderer {
     lines: LineLayout[],
     spaceWidth: number,
     targetWidth: number,
-    tokens: TokenMetadata[]
+    tokens: TokenMetadata[],
+    hostWordSpacing: number
   ): void;
   destroy(): void;
 }
@@ -51,9 +52,10 @@ export function createSingleDomRenderer(
     lines: LineLayout[],
     spaceWidth: number,
     targetWidth: number,
-    tokens: TokenMetadata[]
+    tokens: TokenMetadata[],
+    // Read by the caller in the batched read phase, so rendering never forces a style recalc
+    hostWordSpacing: number
   ): void {
-    const hostWordSpacing = parseFloat(getComputedStyle(hostEl).wordSpacing) || 0;
     const frag = document.createDocumentFragment();
     renderLines(frag, lines, spaceWidth, targetWidth, tokens, {
       kind: 'visual',

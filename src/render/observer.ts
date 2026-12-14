@@ -17,6 +17,17 @@ import {
   refreshTokenProfiles,
   type TokenMetadata,
 } from './inline-tree';
+import {
+  isNearViewport,
+  observeIntersection,
+  observeResize,
+  runLayoutBatch,
+  scheduleLayout,
+  cancelLayout,
+  unobserveIntersection,
+  unobserveResize,
+  type LayoutJob,
+} from './scheduler';
 import { createSingleDomRenderer } from './single-dom';
 
 let sharedMeasurer: TextMeasurer | null = null;
@@ -66,50 +77,49 @@ function toStyledInputs(tokens: TokenMetadata[]): StyledTokenInput[] {
 /** Live controllers by host element, so a second justify() call replaces the first. */
 const activeControllers = new WeakMap<HTMLElement, JustifyController>();
 
-/**
- * Applies Arabic Kashida paragraph justification to `el`.
- * Defaults to `C-DOM` dual-layer mode so selection, find-in-page, and
- * screen readers interact exclusively with clean, unmodified text.
- *
- * The paragraph's children are rebuilt from clones: event listeners and JS references
- * attached to the original inline elements do not carry over (attach them to `el` via
- * delegation instead). Calling `justify()` again on the same element destroys the
- * previous controller first.
- */
-export function justify(
-  el: HTMLElement,
-  options?: JustifyOptions
-): JustifyController {
+interface Paragraph {
+  controller: JustifyController;
+  job: LayoutJob;
+  /** Lazy paragraphs far from the viewport wait for the IntersectionObserver. */
+  deferInitialLayout: boolean;
+}
+
+interface Renderer {
+  render(
+    lines: LineLayout[],
+    spaceWidth: number,
+    targetWidth: number,
+    tokens: TokenMetadata[],
+    hostWordSpacing: number
+  ): void;
+  destroy(): void;
+}
+
+function createParagraph(el: HTMLElement, options: JustifyOptions | undefined): Paragraph {
   activeControllers.get(el)?.destroy();
   const mode = options?.mode ?? 'c-dom';
+  const lazy = options?.lazy === true;
   const originalHTML = el.innerHTML;
   const originalTextAlign = el.style.textAlign;
-  const { tokens, rootProfile: initialRootProfile } = extractInlineTokens(el);
-
   const measurer = getSharedMeasurer();
-  let currentRootProfile: StyleProfile = initialRootProfile;
-  let prepared: PreparedParagraph = prepareStyledTokens(
-    toStyledInputs(tokens),
-    currentRootProfile,
-    measurer,
-    options
-  );
+
+  let tokens: TokenMetadata[] = [];
+  let currentRootProfile: StyleProfile | null = null;
+  let prepared: PreparedParagraph | null = null;
+  let renderer: Renderer | null = null;
   let lastLines: LineLayout[] = [];
-
-  const renderer =
-    mode === 'single-dom'
-      ? createSingleDomRenderer(el, originalHTML, originalTextAlign)
-      : createCDomRenderer(el, originalHTML);
-
   let lastWidth = -1;
-  let rafId = 0;
+  let targetWidth = -1;
+  let hostWordSpacing = 0;
+  let needsPrepare = true;
   let destroyed = false;
+  // Lazy mode: whether the paragraph is near the viewport, and whether its layout went
+  // out of date (resize, font load) while it was far away.
+  let near = !lazy;
+  let stale = false;
   const attemptedFontSpecs = new Set<string>();
 
-  function triggerPendingWebFonts(
-    rootProf: StyleProfile,
-    tokenList: TokenMetadata[]
-  ): void {
+  function triggerPendingWebFonts(rootProf: StyleProfile, tokenList: TokenMetadata[]): void {
     if (typeof document === 'undefined' || !document.fonts?.load) return;
     const uniqueFonts = new Set<string>([rootProf.font]);
     for (const t of tokenList) {
@@ -129,9 +139,7 @@ export function justify(
         void document.fonts
           .load(fontSpec, 'تتميز')
           .then((faces) => {
-            if (!destroyed && faces.length > 0) {
-              reprepare();
-            }
+            if (faces.length > 0) invalidateMeasurements();
           })
           .catch(() => {
             // Ignore network/font load errors and retain fallback metrics
@@ -140,22 +148,19 @@ export function justify(
     }
   }
 
-  function relayout(): void {
-    if (destroyed) return;
-    const targetWidth = getContentBoxWidth(el);
-    if (targetWidth <= 0) return;
-    lastWidth = targetWidth;
-    lastLines = layoutParagraph(prepared, targetWidth, options);
-    renderer.render(lastLines, prepared.spaceWidth, targetWidth, tokens);
-    options?.onLayout?.(lastLines);
-  }
-
-  function reprepare(): void {
-    if (destroyed) return;
-    const prevFamily = currentRootProfile.fontFamily;
-    currentRootProfile = refreshTokenProfiles(el, tokens);
-    if (currentRootProfile.fontFamily !== prevFamily) {
-      attemptedFontSpecs.clear();
+  /** Phase 1 (reads only): extracts tokens on first use, re-samples styles afterwards. */
+  function prepare(): void {
+    if (destroyed || !needsPrepare) return;
+    if (!currentRootProfile) {
+      const extracted = extractInlineTokens(el);
+      tokens = extracted.tokens;
+      currentRootProfile = extracted.rootProfile;
+    } else {
+      const prevFamily = currentRootProfile.fontFamily;
+      currentRootProfile = refreshTokenProfiles(el, tokens);
+      if (currentRootProfile.fontFamily !== prevFamily) {
+        attemptedFontSpecs.clear();
+      }
     }
     prepared = prepareStyledTokens(
       toStyledInputs(tokens),
@@ -163,34 +168,85 @@ export function justify(
       measurer,
       options
     );
-    relayout();
+    needsPrepare = false;
     triggerPendingWebFonts(currentRootProfile, tokens);
   }
 
-  let resizeObserver: ResizeObserver | null = null;
-  if (
-    options?.observeResize !== false &&
-    typeof ResizeObserver !== 'undefined'
-  ) {
-    resizeObserver = new ResizeObserver(() => {
-      if (destroyed) return;
-      const nextWidth = getContentBoxWidth(el);
-      if (Math.abs(nextWidth - lastWidth) <= 0.5) {
-        return;
-      }
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        rafId = 0;
-        relayout();
-      });
-    });
-    resizeObserver.observe(el);
+  /** Phase 2 (reads only). */
+  function measure(knownWidth: number | null): void {
+    if (destroyed) return;
+    targetWidth = knownWidth ?? getContentBoxWidth(el);
+    hostWordSpacing = parseFloat(getComputedStyle(el).wordSpacing) || 0;
   }
 
-  function onFontLoadingDone(): void {
-    if (!destroyed) {
-      reprepare();
+  /** Phase 3: pure layout, then DOM writes. */
+  function commit(): void {
+    if (destroyed || !prepared) return;
+    if (!renderer) {
+      renderer =
+        mode === 'single-dom'
+          ? createSingleDomRenderer(el, originalHTML, originalTextAlign)
+          : createCDomRenderer(el, originalHTML);
     }
+    if (targetWidth <= 0) return;
+    lastWidth = targetWidth;
+    stale = false;
+    lastLines = layoutParagraph(prepared, targetWidth, options);
+    renderer.render(lastLines, prepared.spaceWidth, targetWidth, tokens, hostWordSpacing);
+    options?.onLayout?.(lastLines);
+  }
+
+  const job: LayoutJob = { prepare, measure, commit };
+
+  /** Lays out now unless the paragraph is lazy and far away; then it waits for the viewport. */
+  function requestLayout(knownWidth: number | null): void {
+    if (destroyed) return;
+    if (!near) {
+      stale = true;
+      return;
+    }
+    scheduleLayout(job, knownWidth);
+  }
+
+  function invalidateMeasurements(): void {
+    if (destroyed) return;
+    needsPrepare = true;
+    // Nothing on screen yet: the first layout will measure anyway
+    if (!renderer && !near) return;
+    requestLayout(null);
+  }
+
+  function relayout(): void {
+    if (destroyed) return;
+    runLayoutBatch([[job, null]]);
+  }
+
+  function reprepare(): void {
+    if (destroyed) return;
+    needsPrepare = true;
+    runLayoutBatch([[job, null]]);
+  }
+
+  const observingResize =
+    options?.observeResize !== false &&
+    observeResize(el, (width) => {
+      if (destroyed || !renderer) return;
+      if (Math.abs(width - lastWidth) <= 0.5) return;
+      requestLayout(width);
+    });
+
+  const observingIntersection =
+    lazy &&
+    observeIntersection(el, (isNear) => {
+      if (destroyed) return;
+      near = isNear;
+      if (isNear && (!renderer || stale)) scheduleLayout(job, null);
+    });
+  // Without IntersectionObserver a lazy paragraph behaves like an eager one
+  if (lazy && !observingIntersection) near = true;
+
+  function onFontLoadingDone(): void {
+    invalidateMeasurements();
   }
 
   if (typeof document !== 'undefined' && document.fonts) {
@@ -198,28 +254,16 @@ export function justify(
       document.fonts.addEventListener('loadingdone', onFontLoadingDone);
     }
     if (document.fonts.ready) {
-      void document.fonts.ready.then(() => {
-        if (!destroyed) {
-          reprepare();
-        }
-      });
+      void document.fonts.ready.then(() => invalidateMeasurements());
     }
   }
-
-  relayout();
-  triggerPendingWebFonts(currentRootProfile, tokens);
 
   function destroy(): void {
     if (destroyed) return;
     destroyed = true;
-    if (rafId) {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
-    }
-    if (resizeObserver) {
-      resizeObserver.disconnect();
-      resizeObserver = null;
-    }
+    cancelLayout(job);
+    if (observingResize) unobserveResize(el);
+    if (observingIntersection) unobserveIntersection(el);
     if (
       typeof document !== 'undefined' &&
       document.fonts &&
@@ -227,7 +271,7 @@ export function justify(
     ) {
       document.fonts.removeEventListener('loadingdone', onFontLoadingDone);
     }
-    renderer.destroy();
+    renderer?.destroy();
     if (activeControllers.get(el) === controller) {
       activeControllers.delete(el);
     }
@@ -237,9 +281,56 @@ export function justify(
     relayout,
     reprepare,
     getLastLayout: () => lastLines,
-    getPrepared: () => prepared,
+    getPrepared: () => {
+      prepare();
+      return prepared ?? { words: [], spaceWidth: 0, styleSignature: '' };
+    },
     destroy,
   };
   activeControllers.set(el, controller);
-  return controller;
+
+  return {
+    controller,
+    job,
+    deferInitialLayout: lazy && observingIntersection,
+  };
+}
+
+/**
+ * Applies Arabic Kashida paragraph justification to `el`.
+ * Defaults to `C-DOM` dual-layer mode so selection, find-in-page, and
+ * screen readers interact exclusively with clean, unmodified text.
+ *
+ * The paragraph's children are rebuilt from clones: event listeners and JS references
+ * attached to the original inline elements do not carry over (attach them to `el` via
+ * delegation instead). Calling `justify()` again on the same element destroys the
+ * previous controller first.
+ *
+ * To justify many paragraphs, prefer `justifyAll()`: it lays them all out in one batch.
+ */
+export function justify(el: HTMLElement, options?: JustifyOptions): JustifyController {
+  return justifyAll([el], options)[0]!;
+}
+
+/**
+ * Justifies several paragraphs at once. All measuring and width reads happen before any
+ * paragraph is rewritten, so the page is laid out once for the whole set instead of once
+ * per paragraph. With `lazy: true`, only paragraphs near the viewport are laid out now.
+ */
+export function justifyAll(
+  elements: Iterable<HTMLElement>,
+  options?: JustifyOptions
+): JustifyController[] {
+  const paragraphs = Array.from(elements, (el) => createParagraph(el, options));
+  // Lazy mode: decide from one batch of reads which paragraphs are already near the
+  // viewport, so they are justified before the first paint instead of a frame later.
+  const els = Array.from(elements);
+  const batch: Array<[LayoutJob, number | null]> = [];
+  paragraphs.forEach((p, i) => {
+    if (!p.deferInitialLayout || isNearViewport(els[i]!.getBoundingClientRect())) {
+      batch.push([p.job, null]);
+    }
+  });
+  runLayoutBatch(batch);
+  return paragraphs.map((p) => p.controller);
 }

@@ -131,6 +131,107 @@ export function allocateLineOptions(
   return { selectedOptions, addedWidth, optionPenaltySum };
 }
 
+// Scratch buffers for the plain-line fast path (layout is synchronous; never re-entered)
+let plainSel = new Int32Array(64);
+let plainNext = new Int32Array(64);
+let plainStep = new Float64Array(64);
+let plainScore = new Float64Array(64);
+let plainAdded = 0;
+let plainPenalty = 0;
+
+/**
+ * Fast path of `allocateLineOptions` for a line whose words offer no alternate options,
+ * over `words[start..end)`. Produces exactly the same choices, in the same order: each word
+ * has a single candidate move (its next wider option), and since the remaining budget only
+ * shrinks, a move that does not fit now never will, so only the word that just moved needs
+ * recomputing. Results go to `plainSel` (option index per word, -1 for none), `plainAdded`
+ * and `plainPenalty`.
+ */
+function allocatePlainLine(
+  words: PreparedWord[],
+  start: number,
+  end: number,
+  slack: number
+): void {
+  const len = end - start;
+  if (plainSel.length < len) {
+    const size = Math.max(len, plainSel.length * 2);
+    plainSel = new Int32Array(size);
+    plainNext = new Int32Array(size);
+    plainStep = new Float64Array(size);
+    plainScore = new Float64Array(size);
+  }
+  plainSel.fill(-1, 0, len);
+  plainAdded = 0;
+  plainPenalty = 0;
+  if (slack <= 0.5 || len === 0) return;
+  const maxAllowedAdded = slack - 0.5;
+
+  const computeNext = (k: number): void => {
+    const options = words[start + k]!.options;
+    const cur = plainSel[k]!;
+    const curDelta = cur >= 0 ? options[cur]!.deltaWidth : 0;
+    const curPenalty = cur >= 0 ? options[cur]!.penalty : 0;
+    plainNext[k] = -1;
+    for (let j = cur + 1; j < options.length; j++) {
+      const next = options[j]!;
+      const stepDelta = next.deltaWidth - curDelta;
+      if (stepDelta <= 0) continue;
+      if (plainAdded + stepDelta > maxAllowedAdded) return; // options sorted by width
+      plainNext[k] = j;
+      plainStep[k] = stepDelta;
+      plainScore[k] = next.penalty - curPenalty;
+      return;
+    }
+  };
+  for (let k = 0; k < len; k++) computeNext(k);
+
+  while (true) {
+    let best = -1;
+    let bestScore = Infinity;
+    for (let k = 0; k < len; k++) {
+      if (plainNext[k]! < 0) continue;
+      // The budget shrank since this move was computed: it can never fit again
+      if (plainAdded + plainStep[k]! > maxAllowedAdded) {
+        plainNext[k] = -1;
+        continue;
+      }
+      // Ties: later word (left end of the RTL line) wins, as in allocateLineOptions
+      const score = plainScore[k]!;
+      if (score < bestScore || (score === bestScore && k > best)) {
+        bestScore = score;
+        best = k;
+      }
+    }
+    if (best === -1) break;
+    plainAdded += plainStep[best]!;
+    plainSel[best] = plainNext[best]!;
+    computeNext(best);
+  }
+
+  for (let k = 0; k < len; k++) {
+    const sel = plainSel[k]!;
+    if (sel >= 0) plainPenalty += words[start + k]!.options[sel]!.penalty;
+  }
+}
+
+/**
+ * `allocateLineOptions` for lines without alternate options, via the fast path. Returns the
+ * same result; exported so tests can hold the two implementations to each other.
+ */
+export function allocatePlainLineOptions(
+  lineWords: PreparedWord[],
+  slack: number
+): LineAllocationResult {
+  allocatePlainLine(lineWords, 0, lineWords.length, slack);
+  const selectedOptions: Array<StretchOption | null> = [];
+  for (let k = 0; k < lineWords.length; k++) {
+    const sel = plainSel[k]!;
+    selectedOptions.push(sel >= 0 ? lineWords[k]!.options[sel]! : null);
+  }
+  return { selectedOptions, addedWidth: plainAdded, optionPenaltySum: plainPenalty };
+}
+
 /**
  * Phase 2 (pure arithmetic): runs word-internal elastic Knuth-Plass DP over
  * a PreparedParagraph for `targetWidth`. Every non-last line strictly satisfies
@@ -152,14 +253,54 @@ export function layoutParagraph(
   const safeGentleSpan = Math.max(0.08, maxGentleSpaceRatio - 1.0);
 
   const prefW = new Float64Array(n + 1);
+  // For the exact lower bound below: the most width a word can gain (one option per
+  // word) and the most its penalty can lower a line's cost (only negative penalties do).
+  const prefMaxDelta = new Float64Array(n + 1);
+  const prefNegPenalty = new Float64Array(n + 1);
+  // Words offering an alternate option; lines without any take the plain fast path
+  const prefAlternate = new Int32Array(n + 1);
   for (let i = 0; i < n; i++) {
-    prefW[i + 1] = prefW[i]! + words[i]!.baseWidth;
+    const w = words[i]!;
+    prefW[i + 1] = prefW[i]! + w.baseWidth;
+    let maxDelta = 0;
+    let minPenalty = 0;
+    for (const o of w.options) {
+      if (o.deltaWidth > maxDelta) maxDelta = o.deltaWidth;
+      if (o.penalty < minPenalty) minPenalty = o.penalty;
+    }
+    prefMaxDelta[i + 1] = prefMaxDelta[i]! + maxDelta;
+    prefAlternate[i + 1] = prefAlternate[i]! + (w.options.some(isAlternate) ? 1 : 0);
+    prefNegPenalty[i + 1] = prefNegPenalty[i]! + minPenalty;
   }
+
+  /**
+   * Cost of a line's leftover space. Non-decreasing in `residual`, which is what makes
+   * the pruning bound exact.
+   */
+  const residualBadness = (residual: number, gaps: number): number => {
+    const spaceRatio =
+      gaps > 0 && spaceWidth > 0 ? (spaceWidth + residual / gaps) / spaceWidth : 1;
+    // A single-word line cannot be justified: its residual stays as one ragged blank.
+    // Price it like a single gap holding the whole residual, on the same scale as
+    // multi-word lines, so a half-empty line never looks cheaper than a wide space.
+    const badnessRatio =
+      gaps === 0 && spaceWidth > 0 ? (spaceWidth + residual) / spaceWidth : spaceRatio;
+    if (gaps === 0 && residual <= 2) return 0; // single word filling its line: free
+    if (residual <= 3.5 || badnessRatio <= 1.12) {
+      // Sub-tatweel discrete quantization remainder: nearly free
+      return Math.max(0, badnessRatio - 1.0) * 6;
+    }
+    // Macro unfilled space slack: penalize steeply to prevent white rivers
+    const excessRatio = Math.max(0, badnessRatio - 1.12);
+    return 1 + Math.pow(excessRatio / safeGentleSpan, 2.6) * 70;
+  };
 
   const dp = new Float64Array(n + 1).fill(Infinity);
   const prev = new Int32Array(n + 1).fill(-1);
   const lineMeta = new Array<{
-    selectedOptions: Array<StretchOption | null>;
+    /** null for plain lines: rebuilt from `slack` for the winning lines only */
+    selectedOptions: Array<StretchOption | null> | null;
+    slack: number;
     stretchedLineWidth: number;
     extraWordSpacing: number;
     spaceRatio: number;
@@ -198,6 +339,7 @@ export function layoutParagraph(
           prev[j] = i;
           lineMeta[j] = {
             selectedOptions: new Array<StretchOption | null>(wordCount).fill(null),
+            slack: 0,
             stretchedLineWidth: baseLineW,
             extraWordSpacing: 0,
             spaceRatio: 1,
@@ -209,9 +351,32 @@ export function layoutParagraph(
       }
 
       const slack = targetWidth - baseLineW;
-      const slice = words.slice(i, j);
-      const { selectedOptions, addedWidth, optionPenaltySum } =
-        allocateLineOptions(slice, slack, maxAlternatesPerLine);
+
+      // Exact pruning: even with every word at its widest option (as far as the soft-wrap
+      // margin allows) and the lowest possible penalties, this line cannot beat the best
+      // way found so far to reach j, so the full allocation is skipped.
+      const maxAdded =
+        slack <= 0.5 ? 0 : Math.min(slack - 0.5, prefMaxDelta[j]! - prefMaxDelta[i]!);
+      const lowerBound =
+        baseDp +
+        8 +
+        residualBadness(Math.max(0, slack - maxAdded), gaps) +
+        (prefNegPenalty[j]! - prefNegPenalty[i]!) * 0.35;
+      if (lowerBound >= dp[j]!) continue;
+
+      let selectedOptions: Array<StretchOption | null> | null = null;
+      let addedWidth: number;
+      let optionPenaltySum: number;
+      if (prefAlternate[j]! - prefAlternate[i]! === 0) {
+        allocatePlainLine(words, i, j, slack);
+        addedWidth = plainAdded;
+        optionPenaltySum = plainPenalty;
+      } else {
+        const allocation = allocateLineOptions(words.slice(i, j), slack, maxAlternatesPerLine);
+        selectedOptions = allocation.selectedOptions;
+        addedWidth = allocation.addedWidth;
+        optionPenaltySum = allocation.optionPenaltySum;
+      }
 
       const stretchedLineWidth = baseLineW + addedWidth;
       const residual = Math.max(0, targetWidth - stretchedLineWidth);
@@ -221,25 +386,7 @@ export function layoutParagraph(
           ? (spaceWidth + extraWordSpacing) / spaceWidth
           : 1;
 
-      // A single-word line cannot be justified: its residual stays as one ragged blank.
-      // Price it like a single gap holding the whole residual, on the same scale as
-      // multi-word lines, so a half-empty line never looks cheaper than a wide space.
-      const badnessRatio =
-        gaps === 0 && spaceWidth > 0
-          ? (spaceWidth + residual) / spaceWidth
-          : spaceRatio;
-
-      let badness = 0;
-      if (gaps === 0 && residual <= 2) {
-        // Single word filling its line: free
-      } else if (residual <= 3.5 || badnessRatio <= 1.12) {
-        // Sub-tatweel discrete quantization remainder: nearly free
-        badness += Math.max(0, badnessRatio - 1.0) * 6;
-      } else {
-        // Macro unfilled space slack: penalize steeply to prevent white rivers
-        const excessRatio = Math.max(0, badnessRatio - 1.12);
-        badness += 1 + Math.pow(excessRatio / safeGentleSpan, 2.6) * 70;
-      }
+      let badness = residualBadness(residual, gaps);
 
       // Weight Kashida usage gently so stretching via Kashida is strongly preferred over wide spaces
       badness += optionPenaltySum * 0.35;
@@ -250,6 +397,7 @@ export function layoutParagraph(
         prev[j] = i;
         lineMeta[j] = {
           selectedOptions,
+          slack,
           stretchedLineWidth,
           extraWordSpacing,
           spaceRatio,
@@ -264,9 +412,18 @@ export function layoutParagraph(
   while (curr > 0 && prev[curr] !== -1) {
     const start = prev[curr]!;
     const meta = lineMeta[curr]!;
+    let selectedOptions = meta.selectedOptions;
+    if (!selectedOptions) {
+      allocatePlainLine(words, start, curr, meta.slack);
+      selectedOptions = [];
+      for (let k = 0; k < curr - start; k++) {
+        const sel = plainSel[k]!;
+        selectedOptions.push(sel >= 0 ? words[start + k]!.options[sel]! : null);
+      }
+    }
     lines.push({
       words: words.slice(start, curr),
-      selectedOptions: meta.selectedOptions,
+      selectedOptions,
       stretchedLineWidth: meta.stretchedLineWidth,
       extraWordSpacing: meta.extraWordSpacing,
       spaceRatio: meta.spaceRatio,

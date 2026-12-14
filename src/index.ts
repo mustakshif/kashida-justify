@@ -42,7 +42,7 @@ export {
   type LineAllocationResult,
 } from './layout/knuth-plass';
 
-export { justify } from './render/observer';
+export { justify, justifyAll } from './render/observer';
 
 export type {
   JustifyController,

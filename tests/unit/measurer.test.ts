@@ -24,8 +24,8 @@ const dummyProfile: StyleProfile = {
 };
 
 describe('prepareParagraph & monotonicity guard', () => {
-  it('invokes measureBatch only once per prepareParagraph call', () => {
-    const measureBatch = vi.fn((strings: string[]) => {
+  it('measures in one batch per channel, with the space probes in the DOM', () => {
+    const measureBatch = vi.fn((strings: string[], _profile: StyleProfile) => {
       const map = new Map<string, number>();
       for (const s of strings) {
         if (s === 'ا ا') map.set(s, 14);
@@ -45,10 +45,17 @@ describe('prepareParagraph & monotonicity guard', () => {
       measurer
     );
 
-    expect(measureBatch).toHaveBeenCalledTimes(1);
+    // Words on the Canvas fast path in one batch; the space probes in one DOM batch, since
+    // Canvas shapes a space under the default script (wrong for fonts with per-script spaces)
+    expect(measureBatch).toHaveBeenCalledTimes(2);
+    const wordsCall = measureBatch.mock.calls.find((c) => !c[1].needsDomSandbox);
+    const spaceCall = measureBatch.mock.calls.find((c) => c[1].needsDomSandbox);
+    expect(wordsCall![0]).not.toContain('ا ا');
+    expect(spaceCall![0].sort()).toEqual([' ', 'ا ا', 'اا'].sort());
     expect(prepared.spaceWidth).toBe(4);
     expect(prepared.words).toHaveLength(4);
-    expect(prepared.words[0]!.options.length).toBe(3);
+    // Each Tatweel adds 6px; the default 1.25em limit at 16px (20px) keeps 6/12/18
+    expect(prepared.words[0]!.options.map((o) => o.deltaWidth)).toEqual([6, 12, 18]);
   });
 
   it('discards all options when w1 <= w0 + 1.0 (e.g. broken swash/ligature)', () => {

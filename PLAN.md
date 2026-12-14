@@ -85,7 +85,9 @@ export interface PreparedWord {
 export interface JustifyOptions {
   /** 渲染模式：默认 'c-dom'（双层零选区污染），可选 'single-dom'（单层轻量） */
   mode?: 'c-dom' | 'single-dom';
-  /** 单个词允许插入的最大延展符数量，默认 3（兼顾视觉自然度与TTS平顺度） */
+  /** 单个词借延展符最多加宽的宽度（em），默认 1.25。各字体 U+0640 宽度相差近 4 倍，上限与惩罚都按实测宽度计，而非按个数 */
+  maxKashidaWidth?: number;
+  /** 单个词最多插入的延展符个数（硬上限，决定测宽前生成多少档候选），默认 16 */
   maxTatweelsPerWord?: number;
   /** 词间空格允许的无惩罚温和伸展上限倍率，默认 1.22 */
   maxGentleSpaceRatio?: number;

@@ -53,12 +53,27 @@ export interface LineLayout {
 export interface JustifyOptions {
   /** 渲染模式：默认 'c-dom'（双层零选区污染），可选 'single-dom'（单层轻量） */
   mode?: 'c-dom' | 'single-dom';
-  /** 单个词允许插入的最大 U+0640 数量，默认 3 */
+  /**
+   * 单个词借延展符最多加宽多少，以 em（该词字号）计，默认 1.25。各字体的 U+0640 宽度相差
+   * 近 4 倍（约 0.08em～0.29em），按宽度限制才能让不同字体拉伸幅度一致；惩罚同样按加宽的
+   * 宽度计算，逐级递增，深度拉伸只在窄栏别无他法时才出现。
+   */
+  maxKashidaWidth?: number;
+  /**
+   * 单个词最多插入的 U+0640 个数（硬上限），默认 16。测宽须一次批量完成，候选串要在测宽前
+   * 生成，这个上限决定生成多少档；实际可用档位再由 maxKashidaWidth 按实测宽度截断。
+   */
   maxTatweelsPerWord?: number;
   /** 词间空格允许的温和伸展上限倍率，超出后陡增惩罚，默认 1.22 */
   maxGentleSpaceRatio?: number;
   /** 是否自动挂载 ResizeObserver 响应容器宽度变化，默认 true */
   observeResize?: boolean;
+  /**
+   * 惰性排版，默认 false。开启后只有视口上下各一屏范围内的段落会被测量和排版，
+   * 其余段落保持原样，滚动接近时再排；离屏段落在改宽或字体加载后也只标记过期，
+   * 回到视口附近时才重排。滚动容器内的段落以浏览器视口为准判断远近。
+   */
+  lazy?: boolean;
   /** 每次完成排版渲染后的可选回调（包含字体异步加载触发的自动重排） */
   onLayout?: (lines: LineLayout[]) => void;
   /**
@@ -77,7 +92,7 @@ export interface JustifyOptions {
 }
 
 export interface JustifyController {
-  /** 基于当前容器宽度重新执行纯算术 layout 与 DOM 同步 */
+  /** 基于当前容器宽度同步重新执行纯算术 layout 与 DOM 同步（惰性段落会立即完成首次排版） */
   relayout: () => void;
   /** 字体、字号或 CSS font-feature-settings 变更后重新采样测量 */
   reprepare: () => void;

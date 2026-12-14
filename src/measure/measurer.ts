@@ -273,7 +273,11 @@ export function createBrowserMeasurer(): TextMeasurer {
   }
 
   function measureSpaceWidth(profile: StyleProfile): number {
-    const widths = measureBatch(['ا ا', 'اا', ' '], profile);
+    // Always in the DOM: Canvas shapes the space under the default script (see providers.ts)
+    const domProfile = profile.needsDomSandbox
+      ? profile
+      : { ...profile, needsDomSandbox: true, styleSignature: `${profile.styleSignature}|dom` };
+    const widths = measureBatch(['ا ا', 'اا', ' '], domProfile);
     const pairWithSpace = widths.get('ا ا') ?? 0;
     const pairWithoutSpace = widths.get('اا') ?? 0;
     const diff = pairWithSpace - pairWithoutSpace;

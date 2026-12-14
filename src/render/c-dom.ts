@@ -7,7 +7,8 @@ export interface CDomRenderer {
     lines: LineLayout[],
     spaceWidth: number,
     targetWidth: number,
-    tokens: TokenMetadata[]
+    tokens: TokenMetadata[],
+    hostWordSpacing: number
   ): void;
   destroy(): void;
 }
@@ -103,9 +104,10 @@ export function createCDomRenderer(
     lines: LineLayout[],
     spaceWidth: number,
     targetWidth: number,
-    tokens: TokenMetadata[]
+    tokens: TokenMetadata[],
+    // Read by the caller in the batched read phase, so rendering never forces a style recalc
+    hostWordSpacing: number
   ): void {
-    const hostWordSpacing = parseFloat(getComputedStyle(hostEl).wordSpacing) || 0;
     const visualFrag = document.createDocumentFragment();
     const interactiveFrag = document.createDocumentFragment();
     renderLines(visualFrag, lines, spaceWidth, targetWidth, tokens, {

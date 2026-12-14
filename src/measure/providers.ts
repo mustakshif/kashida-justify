@@ -16,6 +16,8 @@ export interface StretchCandidate {
   quotaGroup?: string;
   /** Optional step index (1..k) for Tatweel monotonicity guard */
   stepIndex?: number;
+  /** Kashida slot quality (1 best) for Tatweel candidates; prices the measured width */
+  tier?: 1 | 2 | 3;
   kind: 'tatweel' | 'feature';
   renderVisual: (rawWord: string) => string | HTMLElement;
 }
@@ -43,21 +45,42 @@ export interface StyledTokenInput {
   forcedBreakAfter?: boolean;
 }
 
+/** Penalty of the n-th Tatweel unit at a slot of the given tier (convex: grows per unit). */
+function stepPenalty(tier: 1 | 2 | 3, step: number): number {
+  if (step === 1) return tier === 1 ? 1.0 : tier === 2 ? 2.0 : 3.5;
+  if (step === 2) return tier === 1 ? 3.0 : tier === 2 ? 4.5 : 7.0;
+  const base3 = tier === 1 ? 6.0 : tier === 2 ? 8.5 : 12.0;
+  return step === 3 ? base3 : base3 + (step - 3) * 6.0;
+}
+
 function computeRoundRobinPenalty(tier: 1 | 2 | 3, count: number): number {
   let total = 0;
-  for (let step = 1; step <= count; step++) {
-    if (step === 1) {
-      total += tier === 1 ? 1.0 : tier === 2 ? 2.0 : 3.5;
-    } else if (step === 2) {
-      total += tier === 1 ? 3.0 : tier === 2 ? 4.5 : 7.0;
-    } else if (step === 3) {
-      total += tier === 1 ? 6.0 : tier === 2 ? 8.5 : 12.0;
-    } else {
-      const base3 = tier === 1 ? 6.0 : tier === 2 ? 8.5 : 12.0;
-      total += base3 + (step - 3) * 6.0;
-    }
-  }
+  for (let step = 1; step <= count; step++) total += stepPenalty(tier, step);
   return total;
+}
+
+/**
+ * Width of the reference Tatweel the penalty table was tuned on (Amiri's U+0640), in em.
+ * Fonts draw U+0640 anywhere from ~0.08em to ~0.29em wide, so penalties and the per-word
+ * limit work on measured width instead of on Tatweel counts.
+ */
+export const REFERENCE_TATWEEL_EM = 0.18;
+
+/** Default per-word Kashida elongation limit, in em. */
+export const DEFAULT_MAX_KASHIDA_EM = 1.25;
+
+/** Default hard ceiling on U+0640 per word: reaches the default em limit even in the narrowest Tatweel seen (~0.076em). */
+export const DEFAULT_MAX_TATWEELS = 16;
+
+/**
+ * Penalty for elongating a word by `units` reference Tatweels: the count-based penalty
+ * ladder, linearly interpolated between whole units, so it stays convex and two fonts pay
+ * the same for the same added width.
+ */
+export function tatweelWidthPenalty(tier: 1 | 2 | 3, units: number): number {
+  if (units <= 0) return 0;
+  const whole = Math.floor(units);
+  return computeRoundRobinPenalty(tier, whole) + (units - whole) * stepPenalty(tier, whole + 1);
 }
 
 /**
@@ -65,7 +88,7 @@ function computeRoundRobinPenalty(tier: 1 | 2 | 3, count: number): number {
  * Uses convex incremental step penalties so 1-tatweel elongations distribute
  * round-robin across eligible words on a line before stacking 2 or 3 tatweels.
  */
-export function createTatweelProvider(maxTatweels = 3): StretchProvider {
+export function createTatweelProvider(maxTatweels = DEFAULT_MAX_TATWEELS): StretchProvider {
   const capped = Math.max(0, Math.floor(maxTatweels));
   return {
     getCandidates(word: string): StretchCandidate[] {
@@ -81,6 +104,7 @@ export function createTatweelProvider(maxTatweels = 3): StretchProvider {
           measureText: stretched,
           penalty,
           stepIndex: k,
+          tier: slot.tier,
           kind: 'tatweel',
           renderVisual: () => stretched,
         });
@@ -182,7 +206,8 @@ export function prepareStyledTokens(
     };
   }
 
-  const maxTatweels = options?.maxTatweelsPerWord ?? 3;
+  const maxTatweels = options?.maxTatweelsPerWord ?? DEFAULT_MAX_TATWEELS;
+  const maxKashidaEm = Math.max(0, options?.maxKashidaWidth ?? DEFAULT_MAX_KASHIDA_EM);
   const tatweelProvider = createTatweelProvider(maxTatweels);
   // Developer-specified feature alternates, in priority order (e.g. jalt > cswh > swsh)
   const featureTags = normalizeAlternateFeatures(options?.alternateFeatures);
@@ -263,10 +288,18 @@ export function prepareStyledTokens(
     }
   }
 
-  const rootGroup = ensureGroup(rootProfile);
-  rootGroup.strings.add('ا ا');
-  rootGroup.strings.add('اا');
-  rootGroup.strings.add(' ');
+  // Canvas shapes a space under the default script even between Arabic letters, while the
+  // browser lays it out as part of the Arabic run. Fonts that pick the space glyph per script
+  // then disagree: Aref Ruqaa's `locl` widens the space for Latin only (0.146em -> 0.333em),
+  // so Canvas reported more than twice the real gap and every line broke too early. The
+  // space probes therefore always go through the DOM sandbox (one small batch per style).
+  const spaceProfile: StyleProfile = rootProfile.needsDomSandbox
+    ? rootProfile
+    : { ...rootProfile, needsDomSandbox: true, styleSignature: `${rootProfile.styleSignature}|dom` };
+  const spaceGroup = ensureGroup(spaceProfile);
+  spaceGroup.strings.add('ا ا');
+  spaceGroup.strings.add('اا');
+  spaceGroup.strings.add(' ');
 
   const plans = tokens.map((token) => {
     let cands = candidateCache.get(token.raw);
@@ -308,7 +341,7 @@ export function prepareStyledTokens(
       0
     );
 
-  const rootWidths = widthsBySig.get(rootProfile.styleSignature)!;
+  const rootWidths = widthsBySig.get(spaceProfile.styleSignature)!;
   const pairWithSpace = rootWidths.get('ا ا') ?? 0;
   const pairWithoutSpace = rootWidths.get('اا') ?? 0;
   const spaceDiff = pairWithSpace - pairWithoutSpace;
@@ -336,11 +369,15 @@ export function prepareStyledTokens(
       const baseWidth = widthOf(plan.base);
       const stretchOptions: StretchOption[] = [];
 
-      // Monotonicity guard for Tatweel candidates
+      // Tatweel ladder: limited and priced by measured width (in em of the word's font),
+      // not by count, so narrow-Tatweel and wide-Tatweel fonts stretch alike.
+      const emPx = parseFloat(token.profile.fontSize) || 16;
+      const maxKashidaPx = maxKashidaEm * emPx;
       let prevWidth = baseWidth;
       for (let i = 0; i < plan.cands.tatweel.length; i++) {
         const cand = plan.cands.tatweel[i]!;
         const measured = widthOf(plan.tatweel[i]!);
+        // Monotonicity guard
         if (i === 0) {
           if (measured <= baseWidth + 1.0) {
             break;
@@ -348,10 +385,14 @@ export function prepareStyledTokens(
         } else if (measured <= prevWidth + 0.5) {
           break;
         }
+        const deltaWidth = measured - baseWidth;
+        if (deltaWidth > maxKashidaPx + 0.01) break;
         prevWidth = measured;
         stretchOptions.push({
-          deltaWidth: measured - baseWidth,
-          penalty: cand.penalty,
+          deltaWidth,
+          penalty: cand.tier
+            ? tatweelWidthPenalty(cand.tier, deltaWidth / (REFERENCE_TATWEEL_EM * emPx))
+            : cand.penalty,
           quotaGroup: cand.quotaGroup,
           renderVisual: cand.renderVisual,
         });

@@ -68,10 +68,10 @@ const featureSelect = document.getElementById(
 const customFeatureInput = document.getElementById(
   'customFeatureInput'
 ) as HTMLInputElement;
-const tatweelSlider = document.getElementById(
-  'tatweelSlider'
+const kashidaSlider = document.getElementById(
+  'kashidaSlider'
 ) as HTMLInputElement;
-const tatweelValue = document.getElementById('tatweelValue')!;
+const kashidaValue = document.getElementById('kashidaValue')!;
 const xrayToggle = document.getElementById('xrayToggle') as HTMLInputElement;
 const alternateSelect = document.getElementById(
   'alternateSelect'
@@ -324,21 +324,21 @@ function mountAll(): void {
 
   applyTypographyStyles();
 
-  const maxTatweels = Number(tatweelSlider.value);
-  tatweelValue.textContent = String(maxTatweels);
+  const maxKashidaWidth = Number(kashidaSlider.value);
+  kashidaValue.textContent = `${maxKashidaWidth.toFixed(2)}em`;
 
   const alternateFeatures = alternateSelect.value
     ? alternateSelect.value.split(',')
     : undefined;
   cDomCtrl = justify(cDomTarget, {
     mode: 'c-dom',
-    maxTatweelsPerWord: maxTatweels,
+    maxKashidaWidth,
     alternateFeatures,
     onLayout: () => updateStats(),
   });
   singleDomCtrl = justify(singleDomTarget, {
     mode: 'single-dom',
-    maxTatweelsPerWord: maxTatweels,
+    maxKashidaWidth,
     alternateFeatures,
     onLayout: () => updateStats(),
   });
@@ -409,7 +409,7 @@ customFeatureInput.addEventListener('input', () => {
   updateStats();
 });
 
-tatweelSlider.addEventListener('input', mountAll);
+kashidaSlider.addEventListener('input', mountAll);
 
 xrayToggle.addEventListener('change', () => {
   document.body.setAttribute(
