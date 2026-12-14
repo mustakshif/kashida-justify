@@ -130,6 +130,19 @@ export function extractStyleProfile(el: HTMLElement): StyleProfile {
 }
 
 const MAX_CACHE_ENTRIES = 10_000;
+/** Largest Canvas-vs-DOM width gap per word still treated as the same shaping. */
+const CANVAS_TOLERANCE_PX = 0.3;
+const CALIBRATION_SAMPLE_SIZE = 8;
+const NON_ARABIC_TEXT = /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF0-9]/;
+
+/**
+ * Canvas/DOM agreement is checked per script class: Arabic words can match while Latin runs
+ * of the same style do not (WebKit shapes Latin differently in Canvas), so a verdict reached
+ * on an Arabic-only paragraph must not be reused for Latin words that show up later.
+ */
+function scriptClass(s: string): 'arabic' | 'other' {
+  return NON_ARABIC_TEXT.test(s) ? 'other' : 'arabic';
+}
 
 /**
  * Creates a browser-backed dual-channel TextMeasurer with an internal width cache.
@@ -139,6 +152,8 @@ const MAX_CACHE_ENTRIES = 10_000;
  */
 export function createBrowserMeasurer(): TextMeasurer {
   const cache = new Map<string, number>();
+  // `${styleSignature}\0${scriptClass}` -> whether Canvas widths matched the DOM
+  const canvasTrusted = new Map<string, boolean>();
   let canvasCtx: CanvasRenderingContext2D | null = null;
   let sandboxEl: HTMLDivElement | null = null;
 
@@ -219,15 +234,70 @@ export function createBrowserMeasurer(): TextMeasurer {
     if (!profile.needsDomSandbox) {
       const ctx = getCanvasContext();
       ctx.font = profile.font;
-      for (const s of uncached) {
-        const w = ctx.measureText(s).width;
-        cache.set(`${profile.styleSignature}\0${s}`, w);
-        result.set(s, w);
+      const byClass = new Map<string, string[]>();
+      for (const str of uncached) {
+        const key = `${profile.styleSignature}\0${scriptClass(str)}`;
+        const list = byClass.get(key);
+        if (list) list.push(str);
+        else byClass.set(key, [str]);
+      }
+
+      // Canvas and DOM can shape the same text differently (WebKit: Cairo "OpenType" is
+      // 2.4px narrower in Canvas), which breaks the soft-wrap invariant. Check a sample of
+      // each script class once per style; classes that disagree are measured in the DOM.
+      const domWidths = new Map<string, number>();
+      const unknown = Array.from(byClass).filter(([key]) => !canvasTrusted.has(key));
+      if (unknown.length > 0) {
+        const samples = unknown.map(([, list]) => list.slice(0, CALIBRATION_SAMPLE_SIZE));
+        const flat = samples.flat();
+        const measured = measureInSandbox(flat, profile);
+        flat.forEach((str, i) => domWidths.set(str, measured[i]!));
+        if (canvasTrusted.size > MAX_CACHE_ENTRIES) canvasTrusted.clear();
+        unknown.forEach(([key], i) => {
+          const ok = samples[i]!.every(
+            (str) => Math.abs(ctx.measureText(str).width - domWidths.get(str)!) <= CANVAS_TOLERANCE_PX
+          );
+          canvasTrusted.set(key, ok);
+        });
+      }
+
+      const toDom: string[] = [];
+      for (const [key, list] of byClass) {
+        if (canvasTrusted.get(key)) {
+          for (const str of list) {
+            const w = ctx.measureText(str).width;
+            cache.set(`${profile.styleSignature}\0${str}`, w);
+            result.set(str, w);
+          }
+        } else {
+          for (const str of list) if (!domWidths.has(str)) toDom.push(str);
+        }
+      }
+      const rest = measureInSandbox(toDom, profile);
+      toDom.forEach((str, i) => domWidths.set(str, rest[i]!));
+      for (const [key, list] of byClass) {
+        if (canvasTrusted.get(key)) continue;
+        for (const str of list) {
+          const w = domWidths.get(str)!;
+          cache.set(`${profile.styleSignature}\0${str}`, w);
+          result.set(str, w);
+        }
       }
       return result;
     }
 
-    // DOM sandbox path: single write batch, single read batch
+    const widths = measureInSandbox(uncached, profile);
+    for (let i = 0; i < uncached.length; i++) {
+      const s = uncached[i]!;
+      cache.set(`${profile.styleSignature}\0${s}`, widths[i]!);
+      result.set(s, widths[i]!);
+    }
+    return result;
+  }
+
+  /** DOM sandbox path: single write batch, single read batch. */
+  function measureInSandbox(strings: string[], profile: StyleProfile): number[] {
+    if (strings.length === 0) return [];
     const sandbox = getSandbox();
     sandbox.style.fontSize = profile.fontSize;
     sandbox.style.fontFamily = profile.fontFamily;
@@ -247,11 +317,11 @@ export function createBrowserMeasurer(): TextMeasurer {
     sandbox.style.textTransform = profile.textTransform;
 
     const frag = document.createDocumentFragment();
-    const spans: HTMLSpanElement[] = new Array(uncached.length);
-    for (let i = 0; i < uncached.length; i++) {
+    const spans: HTMLSpanElement[] = new Array(strings.length);
+    for (let i = 0; i < strings.length; i++) {
       const span = document.createElement('span');
       span.style.whiteSpace = 'pre';
-      span.textContent = uncached[i]!;
+      span.textContent = strings[i]!;
       spans[i] = span;
       // Browsers shape Arabic across adjacent inline elements: without a separator the
       // last letter of one word would join the first letter of the next and skew widths.
@@ -261,15 +331,13 @@ export function createBrowserMeasurer(): TextMeasurer {
     sandbox.appendChild(frag);
 
     // Single synchronous read pass
-    for (let i = 0; i < uncached.length; i++) {
-      const s = uncached[i]!;
-      const w = spans[i]!.getBoundingClientRect().width;
-      cache.set(`${profile.styleSignature}\0${s}`, w);
-      result.set(s, w);
+    const widths: number[] = new Array(strings.length);
+    for (let i = 0; i < strings.length; i++) {
+      widths[i] = spans[i]!.getBoundingClientRect().width;
     }
 
     sandbox.textContent = '';
-    return result;
+    return widths;
   }
 
   function measureSpaceWidth(profile: StyleProfile): number {
@@ -290,6 +358,7 @@ export function createBrowserMeasurer(): TextMeasurer {
 
   function clearCache(): void {
     cache.clear();
+    canvasTrusted.clear();
   }
 
   return {
