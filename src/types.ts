@@ -72,8 +72,9 @@ export interface JustifyOptions {
    */
   maxKashidaWidth?: number;
   /**
-   * 单个词最多插入的 U+0640 个数（硬上限），默认 16。测宽须一次批量完成，候选串要在测宽前
-   * 生成，这个上限决定生成多少档；实际可用档位再由 maxKashidaWidth 按实测宽度截断。
+   * 单个词最多插入的 U+0640 个数（硬上限）。测宽须一次批量完成，候选串要在测宽前生成，这个
+   * 上限决定生成多少档；实际可用档位再由 maxKashidaWidth 按实测宽度截断。默认按 maxKashidaWidth
+   * 推算，保证延展符最窄的字体（约 0.076em）也能拉满：1.25em 为 16，2em 为 26，最多 40。
    */
   maxTatweelsPerWord?: number;
   /**

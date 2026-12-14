@@ -72,8 +72,12 @@ export const DEFAULT_MAX_KASHIDA_EM = 1.25;
 /** Per-word cap when `stretchStyle` is 'expansive': longer elongations are the point. */
 export const EXPANSIVE_MAX_KASHIDA_EM = 2;
 
-/** Default hard ceiling on U+0640 per word: reaches the default em limit even in the narrowest Tatweel seen (~0.076em). */
+/** Narrowest Tatweel seen across fonts, in em (Readex Pro, Cairo). */
+const NARROWEST_TATWEEL_EM = 0.076;
+/** Default hard ceiling on U+0640 per word: reaches the default em limit even in the narrowest Tatweel. */
 export const DEFAULT_MAX_TATWEELS = 16;
+/** Bounds the batch size when a large em limit is requested. */
+const MAX_DERIVED_TATWEELS = 40;
 
 /**
  * Penalty for elongating a word by `units` reference Tatweels: the count-based penalty
@@ -244,13 +248,20 @@ export function prepareStyledTokens(
     };
   }
 
-  const maxTatweels = options?.maxTatweelsPerWord ?? DEFAULT_MAX_TATWEELS;
   const expansive = options?.stretchStyle === 'expansive';
   const maxKashidaEm = Math.max(
     0,
     options?.maxKashidaWidth ??
       (options?.stretchStyle === 'expansive' ? EXPANSIVE_MAX_KASHIDA_EM : DEFAULT_MAX_KASHIDA_EM)
   );
+  // Candidates are generated before anything is measured, so the count must cover the em
+  // limit in the narrowest Tatweel; a fixed 16 stopped narrow-Tatweel fonts near 1.25em.
+  const maxTatweels =
+    options?.maxTatweelsPerWord ??
+    Math.min(
+      MAX_DERIVED_TATWEELS,
+      Math.max(DEFAULT_MAX_TATWEELS, Math.round(maxKashidaEm / NARROWEST_TATWEEL_EM))
+    );
   const tatweelProvider = createTatweelProvider(maxTatweels);
   // Developer-specified feature alternates, in priority order (e.g. jalt > cswh > swsh)
   const featureTags = normalizeAlternateFeatures(options?.alternateFeatures);

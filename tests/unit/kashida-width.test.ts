@@ -67,6 +67,15 @@ describe('width-based Kashida limit', () => {
     expect(prepare(narrow, { maxKashidaWidth: 0 })).toHaveLength(0);
   });
 
+  it('generates enough Tatweels for a larger em limit in the narrowest Tatweel', () => {
+    // 0.076em at 16px: a fixed 16-Tatweel ceiling would stop at 19.5px, under 2em = 32px
+    tatweelPx.narrowest = 1.216;
+    const narrowest: StyleProfile = { ...baseProfile, fontFamily: 'Narrowest', styleSignature: 'narrowest' };
+    const expansive = prepare(narrowest, { stretchStyle: 'expansive' });
+    expect(Math.max(...expansive.map((o) => o.deltaWidth))).toBeGreaterThan(31);
+    expect(prepare(narrowest)).toHaveLength(16); // default 1.25em: batch size unchanged
+  });
+
   it('interpolates the count-based penalty ladder and keeps it convex', () => {
     // Whole units match the original count ladder (tier 1: 1, 3, 6 per step)
     expect(tatweelWidthPenalty(1, 1)).toBe(1);
