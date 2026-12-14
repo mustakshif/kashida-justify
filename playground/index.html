@@ -73,6 +73,25 @@
       color: var(--fg);
       font-size: 12px;
     }
+    button {
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--fg);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .font-status {
+      flex-basis: 100%;
+      color: var(--muted);
+      font-size: 12px;
+      min-height: 16px;
+    }
     .channel-badge {
       margin-inline-start: auto;
       padding: 3px 8px;
@@ -84,7 +103,13 @@
     }
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      /* A column must hold the paragraph (border-box width set by the slider) plus the
+         panel's padding and border, or the RTL line starts get clipped. */
+      --para-width: 340px;
+      grid-template-columns: repeat(
+        auto-fit,
+        minmax(min(100%, max(310px, calc(var(--para-width) + 34px))), 1fr)
+      );
       gap: 16px;
       align-items: start;
     }
@@ -164,12 +189,8 @@
 
       <label class="control-group">
         <span>字体:</span>
-        <select id="fontSelect">
-          <option value="system">系统默认 (Geeza Pro / Fallback)</option>
-          <option value="amiri">Amiri (古典 Naskh · 内置曲线 Kashida)</option>
-          <option value="noto">Noto Naskh Arabic</option>
-          <option value="cairo">Cairo (现代几何无衬线)</option>
-        </select>
+        <select id="fontSelect"></select>
+        <button id="localFontsBtn" type="button">读取本地字体…</button>
       </label>
 
       <label class="control-group">
@@ -193,6 +214,11 @@
         />
       </label>
 
+      <label class="control-group" title="justify({ alternateFeatures }) — 由开发者显式指定的变体特性（按需加宽，不限词中词尾）">
+        <span>变体特性:</span>
+        <select id="alternateSelect"></select>
+      </label>
+
       <label class="control-group">
         <span>单字最大 Tatweel:</span>
         <input id="tatweelSlider" type="range" min="1" max="8" value="3" />
@@ -205,6 +231,7 @@
       </label>
 
       <span id="channelBadge" class="channel-badge">测宽通道: Canvas</span>
+      <div id="fontStatus" class="font-status"></div>
     </div>
 
     <div class="grid">

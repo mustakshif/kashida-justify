@@ -27,6 +27,7 @@ export {
   createFeatureProvider,
   createTatweelProvider,
   mergeFeatureSettings,
+  normalizeAlternateFeatures,
   prepareParagraph,
   prepareStyledTokens,
   type StretchCandidate,

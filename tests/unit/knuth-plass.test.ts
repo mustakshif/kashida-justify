@@ -124,12 +124,19 @@ describe('knuth-plass solver', () => {
       layoutParagraph(prepared, 320);
     }
 
-    const start = performance.now();
+    // Median of several timed batches, so one GC pause or a busy parallel worker
+    // cannot fail the budget on its own.
     const runs = 20;
-    for (let i = 0; i < runs; i++) {
-      layoutParagraph(prepared, 320);
+    const batches: number[] = [];
+    for (let b = 0; b < 7; b++) {
+      const start = performance.now();
+      for (let i = 0; i < runs; i++) {
+        layoutParagraph(prepared, 320);
+      }
+      batches.push((performance.now() - start) / runs);
     }
-    const elapsedPerRun = (performance.now() - start) / runs;
+    batches.sort((x, y) => x - y);
+    const elapsedPerRun = batches[Math.floor(batches.length / 2)]!;
     expect(elapsedPerRun).toBeLessThan(1.5);
   });
 

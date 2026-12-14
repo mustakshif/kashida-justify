@@ -3,6 +3,20 @@ import {
   justify,
   type JustifyController,
 } from '../src/index';
+import {
+  ensureRenderable,
+  FONT_CATALOG,
+  inspectSource,
+  loadLocalArabicFonts,
+  localFontsSupported,
+  type FontSource,
+} from './font-catalog';
+import {
+  describeFeature,
+  ALTERNATE_CANDIDATE_TAGS,
+  type FontFeature,
+  type FontInspection,
+} from './font-features';
 
 const SAMPLES: Record<string, string> = {
   richtext:
@@ -15,45 +29,22 @@ const SAMPLES: Record<string, string> = {
     'شهد تاريخ الطباعة العربية تطوراً جديداً يفتح طريق التصميم الرقمي أمام مدارس خطية متنوعة، ويضع قانون التوازن البصري معياراً واضحاً لحفظ إيقاع السطور وتناسق الهوامش.',
 };
 
-interface FontConfig {
-  cssFamily: string;
-  features: Array<{ value: string; label: string }>;
-}
-
-const FONTS: Record<string, FontConfig> = {
-  system: {
-    cssFamily: '"Geeza Pro", "Noto Naskh Arabic", "Amiri", sans-serif',
-    features: [
-      { value: 'normal', label: 'normal（系统默认特性）' },
-      { value: 'custom', label: '自定义 font-feature-settings…' },
-    ],
-  },
-  amiri: {
-    cssFamily: '"Amiri", "Geeza Pro", serif',
-    features: [
-      { value: 'normal', label: 'normal（默认启用曲线 Kashida）' },
-      { value: '"ss01" 1', label: '"ss01" 1（Amiri: 降低 ر/و 后 ب 点位）' },
-      { value: '"ss02" 1', label: '"ss02" 1（Amiri: 词中 م+ا 传统变体）' },
-      { value: '"ss05" 1', label: '"ss05" 1（Amiri: ك+ل 传统连笔）' },
-      { value: '"ss07" 1', label: '"ss07" 1（Amiri: 关闭曲线 Kashida 退回直线）' },
-      { value: 'custom', label: '自定义 font-feature-settings…' },
-    ],
-  },
-  noto: {
-    cssFamily: '"Noto Naskh Arabic", "Geeza Pro", serif',
-    features: [
-      { value: 'normal', label: 'normal（标准连写与定位特性）' },
-      { value: 'custom', label: '自定义 font-feature-settings…' },
-    ],
-  },
-  cairo: {
-    cssFamily: '"Cairo", "Geeza Pro", sans-serif',
-    features: [
-      { value: 'normal', label: 'normal（标准几何连写特性）' },
-      { value: 'custom', label: '自定义 font-feature-settings…' },
-    ],
-  },
+/** Feature entries shown instantly, before the font file has been fetched and inspected. */
+const STATIC_FEATURES: Record<string, Array<{ tag: string; label: string }>> = {
+  amiri: [
+    { tag: 'ss01', label: 'Low Baa dot following a Raa or Waw' },
+    { tag: 'ss02', label: 'Alternate medial Meem and final Alef combination' },
+    { tag: 'ss07', label: 'Disable curvilinear Kashida' },
+  ],
 };
+
+/** Shaping features that are on by default; toggling them to 1 changes nothing. */
+const ALWAYS_ON = new Set([
+  'abvm', 'blwm', 'calt', 'ccmp', 'clig', 'curs', 'fin2', 'fin3', 'fina', 'init', 'isol',
+  'kern', 'liga', 'locl', 'mark', 'med2', 'medi', 'mkmk', 'rclt', 'rlig', 'rtlm', 'rvrn',
+]);
+
+const sources = new Map<string, FontSource>(FONT_CATALOG.map((src) => [src.key, src]));
 
 const cDomTarget = document.getElementById('cDomTarget')!;
 const singleDomTarget = document.getElementById('singleDomTarget')!;
@@ -65,6 +56,7 @@ const nativeStats = document.getElementById('nativeStats')!;
 const channelBadge = document.getElementById('channelBadge')!;
 
 const widthSlider = document.getElementById('widthSlider') as HTMLInputElement;
+const grid = document.querySelector('.grid') as HTMLElement;
 const widthValue = document.getElementById('widthValue')!;
 const fontSelect = document.getElementById('fontSelect') as HTMLSelectElement;
 const sampleSelect = document.getElementById(
@@ -81,6 +73,13 @@ const tatweelSlider = document.getElementById(
 ) as HTMLInputElement;
 const tatweelValue = document.getElementById('tatweelValue')!;
 const xrayToggle = document.getElementById('xrayToggle') as HTMLInputElement;
+const alternateSelect = document.getElementById(
+  'alternateSelect'
+) as HTMLSelectElement;
+const localFontsBtn = document.getElementById(
+  'localFontsBtn'
+) as HTMLButtonElement;
+const fontStatus = document.getElementById('fontStatus')!;
 const selectionOutput = document.getElementById('selectionOutput')!;
 
 let cDomCtrl: JustifyController | null = null;
@@ -110,16 +109,29 @@ function formatControllerStats(ctrl: JustifyController | null): string {
   if (!ctrl) return '';
   const lines = ctrl.getLastLayout();
   let stretchedWords = 0;
+  const alternateByTag = new Map<string, number>();
   let maxRatio = 1;
   for (const line of lines) {
     for (const opt of line.selectedOptions) {
       if (opt !== null) stretchedWords++;
+      if (opt?.quotaGroup === 'alternate') {
+        const tag = opt.featureTag ?? '?';
+        alternateByTag.set(tag, (alternateByTag.get(tag) ?? 0) + 1);
+      }
     }
     if (!line.isLastLine && line.spaceRatio > maxRatio) {
       maxRatio = line.spaceRatio;
     }
   }
-  return `${lines.length} 行 · ${stretchedWords} 词延伸 · 最大词距 ${maxRatio.toFixed(2)}×`;
+  const alternateTotal = Array.from(alternateByTag.values()).reduce((a, b) => a + b, 0);
+  const breakdown =
+    alternateByTag.size > 1
+      ? `（${Array.from(alternateByTag, ([t, n]) => `${t} ${n}`).join('，')}）`
+      : alternateByTag.size === 1
+        ? `（${Array.from(alternateByTag.keys())[0]}）`
+        : '';
+  const alternates = alternateSelect.value ? ` · ${alternateTotal} 变体${breakdown}` : '';
+  return `${lines.length} 行 · ${stretchedWords} 词延伸${alternates} · 最大词距 ${maxRatio.toFixed(2)}×`;
 }
 
 function updateStats(): void {
@@ -134,17 +146,154 @@ function updateStats(): void {
     : '测宽通道: Offscreen Canvas';
 }
 
-function populateFeatureOptions(): void {
-  const fontKey = fontSelect.value;
-  const cfg = FONTS[fontKey] ?? FONTS.system!;
-  featureSelect.innerHTML = '';
-  for (const feat of cfg.features) {
-    const opt = document.createElement('option');
-    opt.value = feat.value;
-    opt.textContent = feat.label;
-    featureSelect.appendChild(opt);
+function currentSource(): FontSource {
+  return sources.get(fontSelect.value) ?? FONT_CATALOG[0]!;
+}
+
+function addOption(parent: HTMLElement, value: string, label: string): void {
+  const opt = document.createElement('option');
+  opt.value = value;
+  opt.textContent = label;
+  parent.appendChild(opt);
+}
+
+function buildFontSelect(locals: FontSource[]): void {
+  const current = fontSelect.value || 'system';
+  fontSelect.innerHTML = '';
+  const groups: Array<[string, FontSource[]]> = [
+    ['系统', FONT_CATALOG.filter((s) => s.group === 'system')],
+    ['网络字体（Google Fonts）', FONT_CATALOG.filter((s) => s.group === 'web')],
+  ];
+  if (locals.length > 0) {
+    groups.push([`本地字体（${locals.length}款含阿拉伯字形）`, locals]);
   }
-  customFeatureInput.style.display = 'none';
+  for (const [label, list] of groups) {
+    const group = document.createElement('optgroup');
+    group.label = label;
+    for (const src of list) addOption(group, src.key, src.label);
+    fontSelect.appendChild(group);
+  }
+  fontSelect.value = sources.has(current) ? current : 'system';
+}
+
+function featureLabel(f: FontFeature): string {
+  const desc = describeFeature(f);
+  return desc ? `${f.tag} · ${desc}` : f.tag;
+}
+
+/** Fills the font-feature-settings menu from the inspected font, keeping the selection. */
+function populateFeatureOptions(inspection: FontInspection | null): void {
+  const prev = featureSelect.value;
+  featureSelect.innerHTML = '';
+  addOption(featureSelect, 'normal', 'normal（字体默认）');
+
+  if (inspection) {
+    const offerable = inspection.features.filter((f) => !ALWAYS_ON.has(f.tag));
+    for (const [label, list] of [
+      ['阿拉伯文', offerable.filter((f) => f.arabic)],
+      ['其他文字', offerable.filter((f) => !f.arabic)],
+    ] as const) {
+      if (list.length === 0) continue;
+      const group = document.createElement('optgroup');
+      group.label = label;
+      for (const f of list) addOption(group, `"${f.tag}" 1`, featureLabel(f));
+      featureSelect.appendChild(group);
+    }
+  } else {
+    for (const f of STATIC_FEATURES[fontSelect.value] ?? []) {
+      addOption(featureSelect, `"${f.tag}" 1`, `${f.tag} · ${f.label}`);
+    }
+  }
+  addOption(featureSelect, 'custom', '自定义 font-feature-settings…');
+
+  const values = Array.from(featureSelect.options).map((o) => o.value);
+  featureSelect.value = values.includes(prev) ? prev : 'normal';
+  customFeatureInput.style.display =
+    featureSelect.value === 'custom' ? 'inline-block' : 'none';
+}
+
+/**
+ * Fills the alternateFeatures menu with GSUB features usable as width-gaining alternate
+ * candidates: jalt / cswh / swsh / salt first (in that order), then stylistic sets and
+ * character variants. Returns true when the selected value had to change.
+ */
+function populateAlternateOptions(inspection: FontInspection | null): boolean {
+  const prev = alternateSelect.value;
+  alternateSelect.innerHTML = '';
+  addOption(alternateSelect, '', '关闭');
+  const gsub = (inspection?.features ?? []).filter((f) => f.tables.includes('GSUB'));
+  const ordered = [
+    ...ALTERNATE_CANDIDATE_TAGS.map((t) => gsub.find((f) => f.tag === t)).filter(
+      (f): f is FontFeature => !!f
+    ),
+    ...gsub.filter((f) => /^(ss|cv)\d\d$/.test(f.tag)),
+  ];
+  // Spec priority jalt > cswh > swsh: offered as one ordered list when 2+ are present
+  const priority = ['jalt', 'cswh', 'swsh'].filter((t) => gsub.some((f) => f.tag === t));
+  if (priority.length >= 2) {
+    addOption(alternateSelect, priority.join(','), `按优先级：${priority.join(' → ')}`);
+  }
+  for (const f of ordered) addOption(alternateSelect, f.tag, featureLabel(f));
+  const values = Array.from(alternateSelect.options).map((o) => o.value);
+  alternateSelect.value = values.includes(prev) ? prev : '';
+  return alternateSelect.value !== prev;
+}
+
+function describeInspection(src: FontSource, inspection: FontInspection): string {
+  const total = inspection.features.length;
+  const arabic = inspection.features.filter((f) => f.arabic).length;
+  const parts = [`${src.label}：${total}个OpenType特性（作用于阿拉伯文${arabic}个）`];
+  if (inspection.aat) {
+    parts.push(total === 0 ? 'AAT字体（morx），没有OpenType特性表' : '同时含AAT（morx）排版表');
+  }
+  if (!inspection.hasArabic) parts.push('注意：字体本身不含阿拉伯字形，将回退到其他字体');
+  const candidates = ALTERNATE_CANDIDATE_TAGS.filter((t) =>
+    inspection.features.some((f) => f.tag === t)
+  );
+  parts.push(candidates.length ? `变体候选：${candidates.join(', ')}` : '无jalt/cswh/swsh/salt');
+  return parts.join(' · ');
+}
+
+let fontToken = 0;
+
+/** Applies the selected font now, then loads/inspects its file and refreshes the menus. */
+function onFontChange(): void {
+  const token = ++fontToken;
+  const src = currentSource();
+  populateFeatureOptions(null);
+  if (populateAlternateOptions(null)) mountAll();
+  applyTypographyStyles();
+  cDomCtrl?.reprepare();
+  singleDomCtrl?.reprepare();
+  updateStats();
+
+  if (src.group === 'system') {
+    fontStatus.textContent =
+      '系统回退字体栈：没有可读取的字体文件。读取本地字体后可选择Geeza Pro等查看其特性。';
+    return;
+  }
+  fontStatus.textContent = `正在读取 ${src.label} 的字体文件…`;
+
+  void (async () => {
+    try {
+      await ensureRenderable(src);
+      if (token !== fontToken) return;
+      cDomCtrl?.reprepare();
+      singleDomCtrl?.reprepare();
+      const inspection = await inspectSource(src);
+      if (token !== fontToken) return;
+      populateFeatureOptions(inspection);
+      const alternateChanged = populateAlternateOptions(inspection);
+      fontStatus.textContent = inspection
+        ? describeInspection(src, inspection)
+        : `${src.label}：无法读取字体文件`;
+      if (alternateChanged) mountAll();
+      updateStats();
+    } catch (err) {
+      if (token !== fontToken) return;
+      fontStatus.textContent = `${src.label} 加载失败：${(err as Error).message}`;
+    }
+  })();
 }
 
 function resolveFeatureSetting(): string {
@@ -156,10 +305,10 @@ function resolveFeatureSetting(): string {
 }
 
 function applyTypographyStyles(): void {
-  const cfg = FONTS[fontSelect.value] ?? FONTS.system!;
+  const src = currentSource();
   const feat = resolveFeatureSetting();
   for (const el of [cDomTarget, singleDomTarget, nativeTarget]) {
-    el.style.fontFamily = cfg.cssFamily;
+    el.style.fontFamily = src.cssFamily;
     el.style.fontFeatureSettings = feat;
   }
 }
@@ -178,14 +327,19 @@ function mountAll(): void {
   const maxTatweels = Number(tatweelSlider.value);
   tatweelValue.textContent = String(maxTatweels);
 
+  const alternateFeatures = alternateSelect.value
+    ? alternateSelect.value.split(',')
+    : undefined;
   cDomCtrl = justify(cDomTarget, {
     mode: 'c-dom',
     maxTatweelsPerWord: maxTatweels,
+    alternateFeatures,
     onLayout: () => updateStats(),
   });
   singleDomCtrl = justify(singleDomTarget, {
     mode: 'single-dom',
     maxTatweelsPerWord: maxTatweels,
+    alternateFeatures,
     onLayout: () => updateStats(),
   });
 
@@ -198,6 +352,7 @@ function applyWidth(): void {
   cDomTarget.style.width = w;
   singleDomTarget.style.width = w;
   nativeTarget.style.width = w;
+  grid.style.setProperty('--para-width', w);
   cDomCtrl?.relayout();
   singleDomCtrl?.relayout();
   updateStats();
@@ -206,17 +361,35 @@ function applyWidth(): void {
 widthSlider.addEventListener('input', applyWidth);
 
 fontSelect.addEventListener('change', () => {
-  populateFeatureOptions();
-  applyTypographyStyles();
-  cDomCtrl?.reprepare();
-  singleDomCtrl?.reprepare();
-  updateStats();
+  onFontChange();
   if (document.fonts?.ready) {
     void document.fonts.ready.then(() => {
       setTimeout(updateStats, 80);
     });
   }
 });
+
+alternateSelect.addEventListener('change', mountAll);
+
+if (localFontsSupported()) {
+  localFontsBtn.addEventListener('click', async () => {
+    localFontsBtn.disabled = true;
+    fontStatus.textContent = '正在读取本地字体（浏览器会请求权限）…';
+    try {
+      const locals = await loadLocalArabicFonts();
+      for (const src of locals) sources.set(src.key, src);
+      buildFontSelect(locals);
+      fontStatus.textContent = `找到${locals.length}款含阿拉伯字形的本地字体，已加入字体菜单。`;
+    } catch (err) {
+      fontStatus.textContent = `读取本地字体失败：${(err as Error).message}`;
+    } finally {
+      localFontsBtn.disabled = false;
+    }
+  });
+} else {
+  localFontsBtn.disabled = true;
+  localFontsBtn.title = '当前浏览器不支持Local Font Access API（需Chromium 103+）';
+}
 
 sampleSelect.addEventListener('change', mountAll);
 
@@ -259,9 +432,12 @@ if (document.fonts) {
   });
 }
 
-populateFeatureOptions();
+buildFontSelect([]);
+populateFeatureOptions(null);
+populateAlternateOptions(null);
 applyWidth();
 mountAll();
+onFontChange();
 
 // Expose controllers for Playwright E2E inspection
 (window as unknown as Record<string, unknown>).__kashidaDebug = {

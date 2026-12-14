@@ -12,99 +12,122 @@ export interface LineAllocationResult {
   optionPenaltySum: number;
 }
 
+const isAlternate = (o: StretchOption | null | undefined): boolean =>
+  o?.quotaGroup === 'alternate';
+
 /**
  * Distributes available line slack across eligible word-internal StretchOptions
  * while strictly preserving the soft-wrap invariant: `addedWidth <= slack - 0.5`.
- * On equal-penalty ties, prefers words closer to the left end of the RTL line.
+ *
+ * Greedy by marginal penalty: each step moves one word from its current option to any
+ * wider option (one option per word, so a feature alternate never stacks with U+0640).
+ * Feature-alternate rules:
+ * - at most `maxAlternatesPerLine` words use one at a time (counted from current choices,
+ *   so a word that trades its alternate for a wider Tatweel frees the slot);
+ * - the line's last word (left edge of the RTL line) has priority: while its alternate
+ *   option still fits, no other word may claim the quota, and its step costs half.
+ * On equal scores, prefers words closer to the left end of the RTL line and smaller steps.
  */
 export function allocateLineOptions(
   lineWords: PreparedWord[],
   slack: number,
-  maxTerminalPerLine = 1
+  maxAlternatesPerLine = 1
 ): LineAllocationResult {
   const len = lineWords.length;
-  const selectedIndices = new Array<number>(len).fill(-1);
   const selectedOptions = new Array<StretchOption | null>(len).fill(null);
+  const selectedIndex = new Array<number>(len).fill(-1);
 
   if (slack <= 0.5 || len === 0) {
     return { selectedOptions, addedWidth: 0, optionPenaltySum: 0 };
   }
 
-  let addedWidth = 0;
-  let optionPenaltySum = 0;
-  let terminalUsed = 0;
   const maxAllowedAdded = slack - 0.5;
-
-  while (true) {
-    let bestWordIdx = -1;
-    let bestNextOptIdx = -1;
-    let bestEffectiveScore = Infinity;
-    let bestStepDelta = 0;
-    let bestStepPenalty = 0;
-
-    for (let i = 0; i < len; i++) {
-      const word = lineWords[i]!;
-      if (word.options.length === 0) continue;
-
-      const curIdx = selectedIndices[i]!;
-      const nextIdx = curIdx + 1;
-      if (nextIdx >= word.options.length) continue;
-
-      const curOpt = curIdx >= 0 ? word.options[curIdx]! : null;
-      const nextOpt = word.options[nextIdx]!;
-
-      const stepDelta = nextOpt.deltaWidth - (curOpt ? curOpt.deltaWidth : 0);
-      if (stepDelta <= 0 || addedWidth + stepDelta > maxAllowedAdded) {
-        continue;
-      }
-
-      if (
-        nextOpt.quotaGroup === 'terminal' &&
-        curOpt?.quotaGroup !== 'terminal' &&
-        terminalUsed >= maxTerminalPerLine
-      ) {
-        continue;
-      }
-
-      const stepPenalty = nextOpt.penalty - (curOpt ? curOpt.penalty : 0);
-      const effectiveScore =
-        nextOpt.quotaGroup === 'terminal' && i === len - 1
-          ? stepPenalty * 0.5
-          : stepPenalty;
-
-      // Use <= so ties prefer words closer to the end (left edge) of the RTL line
-      if (effectiveScore <= bestEffectiveScore) {
-        bestEffectiveScore = effectiveScore;
-        bestWordIdx = i;
-        bestNextOptIdx = nextIdx;
-        bestStepDelta = stepDelta;
-        bestStepPenalty = stepPenalty;
-      }
-    }
-
-    if (bestWordIdx === -1) {
+  const last = len - 1;
+  let addedWidth = 0;
+  // Alternate bookkeeping only when some word on the line offers an alternate option
+  let hasAlternate: boolean[] | null = null;
+  for (let i = 0; i < len; i++) {
+    if (lineWords[i]!.options.some(isAlternate)) {
+      hasAlternate = lineWords.map((w) => w.options.some(isAlternate));
       break;
     }
+  }
+  const lastHasAlternate = hasAlternate !== null && hasAlternate[last]!;
+  let alternatesUsed = 0;
 
-    const prevOpt =
-      selectedIndices[bestWordIdx]! >= 0
-        ? lineWords[bestWordIdx]!.options[selectedIndices[bestWordIdx]!]!
-        : null;
-    const chosenOpt = lineWords[bestWordIdx]!.options[bestNextOptIdx]!;
+  while (true) {
+    // Does the last word still have an unclaimed alternate option that would fit?
+    const lastCur = selectedOptions[last]!;
+    const lastCurDelta = lastCur ? lastCur.deltaWidth : 0;
+    const lastPending =
+      lastHasAlternate &&
+      !isAlternate(lastCur) &&
+      alternatesUsed < maxAlternatesPerLine &&
+      lineWords[last]!.options.some(
+        (o) =>
+          isAlternate(o) &&
+          o.deltaWidth > lastCurDelta &&
+          addedWidth + o.deltaWidth - lastCurDelta <= maxAllowedAdded
+      );
 
-    if (
-      chosenOpt.quotaGroup === 'terminal' &&
-      prevOpt?.quotaGroup !== 'terminal'
-    ) {
-      terminalUsed++;
+    let bestWord = -1;
+    let bestIndex = -1;
+    let bestOpt: StretchOption | null = null;
+    let bestScore = Infinity;
+    let bestDelta = 0;
+
+    for (let i = 0; i < len; i++) {
+      const options = lineWords[i]!.options;
+      const cur = selectedOptions[i]!;
+      const curDelta = cur ? cur.deltaWidth : 0;
+      const curPenalty = cur ? cur.penalty : 0;
+
+      // Candidate moves: the next wider non-alternate option (Tatweel penalties grow with
+      // width, so the nearest one is the cheapest) and every wider alternate option.
+      // Skipping past a blocked alternate rung keeps it from trapping the word.
+      let nextPlainSeen = false;
+      for (let j = selectedIndex[i]! + 1; j < options.length; j++) {
+        if (nextPlainSeen && (hasAlternate === null || !hasAlternate[i])) break;
+        const next = options[j]!;
+        const stepDelta = next.deltaWidth - curDelta;
+        if (stepDelta <= 0) continue;
+        if (addedWidth + stepDelta > maxAllowedAdded) break; // options sorted by width
+        if (isAlternate(next)) {
+          if (!isAlternate(cur)) {
+            if (alternatesUsed >= maxAlternatesPerLine) continue;
+            if (i !== last && lastPending) continue;
+          }
+        } else {
+          if (nextPlainSeen) continue;
+          nextPlainSeen = true;
+        }
+
+        const stepPenalty = next.penalty - curPenalty;
+        const score =
+          isAlternate(next) && i === last ? stepPenalty * 0.5 : stepPenalty;
+
+        // Ties: later word (left end of the RTL line) wins; same word keeps the smaller step
+        if (score < bestScore || (score === bestScore && i > bestWord)) {
+          bestScore = score;
+          bestWord = i;
+          bestIndex = j;
+          bestOpt = next;
+          bestDelta = stepDelta;
+        }
+      }
     }
 
-    selectedIndices[bestWordIdx] = bestNextOptIdx;
-    selectedOptions[bestWordIdx] = chosenOpt;
-    addedWidth += bestStepDelta;
-    optionPenaltySum += bestStepPenalty;
+    if (bestWord === -1) break;
+    if (isAlternate(bestOpt) !== isAlternate(selectedOptions[bestWord])) {
+      alternatesUsed += isAlternate(bestOpt) ? 1 : -1;
+    }
+    selectedOptions[bestWord] = bestOpt;
+    selectedIndex[bestWord] = bestIndex;
+    addedWidth += bestDelta;
   }
 
+  let optionPenaltySum = 0;
+  for (const o of selectedOptions) if (o) optionPenaltySum += o.penalty;
   return { selectedOptions, addedWidth, optionPenaltySum };
 }
 
@@ -125,7 +148,7 @@ export function layoutParagraph(
   }
 
   const maxGentleSpaceRatio = options?.maxGentleSpaceRatio ?? 1.22;
-  const maxTerminalPerLine = options?.maxTerminalPerLine ?? 1;
+  const maxAlternatesPerLine = options?.maxAlternatesPerLine ?? 1;
   const safeGentleSpan = Math.max(0.08, maxGentleSpaceRatio - 1.0);
 
   const prefW = new Float64Array(n + 1);
@@ -188,7 +211,7 @@ export function layoutParagraph(
       const slack = targetWidth - baseLineW;
       const slice = words.slice(i, j);
       const { selectedOptions, addedWidth, optionPenaltySum } =
-        allocateLineOptions(slice, slack, maxTerminalPerLine);
+        allocateLineOptions(slice, slack, maxAlternatesPerLine);
 
       const stretchedLineWidth = baseLineW + addedWidth;
       const residual = Math.max(0, targetWidth - stretchedLineWidth);

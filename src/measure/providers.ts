@@ -1,4 +1,4 @@
-import { ARABIC_LETTER_RE, hasArabicLetter, parseClusters } from '../arabic/joining';
+import { hasArabicLetter } from '../arabic/joining';
 import { BREAKABLE_SPACE_RE, distributeInsertions } from '../text/fragments';
 import { findBestKashidaSlot, injectTatweels } from '../arabic/naskh-rules';
 import type {
@@ -42,8 +42,6 @@ export interface StyledTokenInput {
   /** A forced line break (`<br>`) follows this word */
   forcedBreakAfter?: boolean;
 }
-
-const TERMINAL_BOWL_LETTERS = new Set('نيىسشصضقلبتثفك'.split(''));
 
 function computeRoundRobinPenalty(tier: 1 | 2 | 3, count: number): number {
   let total = 0;
@@ -93,31 +91,20 @@ export function createTatweelProvider(maxTatweels = 3): StretchProvider {
 }
 
 /**
- * v2 extensibility provider: generates a single terminal-swash candidate for
- * words ending in eligible bowl letters using an explicit OpenType feature tag.
+ * v2 extensibility provider: offers one feature-alternate candidate per Arabic word,
+ * enabling an explicit OpenType feature tag on the whole word. The variant may act on
+ * any letter (medial Kaf, a lengthened connection, a final bowl); whether it is kept
+ * is decided later by measured width alone.
  */
 export function createFeatureProvider(featureTag: string): StretchProvider {
   return {
     getCandidates(word: string): StretchCandidate[] {
       if (!hasArabicLetter(word)) return [];
-      const clusters = parseClusters(word);
-      let lastLetter: string | null = null;
-      for (let i = clusters.length - 1; i >= 0; i--) {
-        const ch = clusters[i]!.base;
-        if (ARABIC_LETTER_RE.test(ch)) {
-          lastLetter = ch;
-          break;
-        }
-      }
-      if (!lastLetter || !TERMINAL_BOWL_LETTERS.has(lastLetter)) {
-        return [];
-      }
-
       return [
         {
           measureText: word,
           penalty: 1.8,
-          quotaGroup: 'terminal',
+          quotaGroup: 'alternate',
           kind: 'feature',
           renderVisual: (rawWord: string) => {
             const span = document.createElement('span');
@@ -129,6 +116,25 @@ export function createFeatureProvider(featureTag: string): StretchProvider {
       ];
     },
   };
+}
+
+/** True when the given settings explicitly turn `tag` off (e.g. `"jalt" 0` or `"jalt" off`). */
+export function isFeatureDisabled(settings: string, tag: string): boolean {
+  return new RegExp(`["']${tag}["']\\s+(?:0|off)(?![\\w.])`).test(settings);
+}
+
+/** The author's CSS turned this feature off somewhere in the word: never override it. */
+function featureDisabledFor(token: StyledTokenInput, tag: string): boolean {
+  if (isFeatureDisabled(token.profile.fontFeatureSettings, tag)) return true;
+  return (token.fragments ?? []).some((f) =>
+    isFeatureDisabled(f.profile.fontFeatureSettings, tag)
+  );
+}
+
+/** Normalizes `alternateFeatures` (one tag or a priority list) to a de-duplicated tag list. */
+export function normalizeAlternateFeatures(value: string | string[] | undefined): string[] {
+  const list = Array.isArray(value) ? value : value ? [value] : [];
+  return Array.from(new Set(list.map((t) => t.trim()).filter(Boolean)));
 }
 
 /** Appends `"tag" 1` to existing feature settings instead of replacing them. */
@@ -178,12 +184,17 @@ export function prepareStyledTokens(
 
   const maxTatweels = options?.maxTatweelsPerWord ?? 3;
   const tatweelProvider = createTatweelProvider(maxTatweels);
-  const featureTag = options?.terminalFeature;
-  const featureProvider = featureTag ? createFeatureProvider(featureTag) : null;
+  // Developer-specified feature alternates, in priority order (e.g. jalt > cswh > swsh)
+  const featureTags = normalizeAlternateFeatures(options?.alternateFeatures);
+  const featureProviders = featureTags.map((tag) => createFeatureProvider(tag));
 
   const candidateCache = new Map<
     string,
-    { tatweel: StretchCandidate[]; feature: StretchCandidate[] }
+    {
+      tatweel: StretchCandidate[];
+      /** One entry per feature tag (same order); each holds 0 or 1 candidate */
+      feature: StretchCandidate[][];
+    }
   >();
 
   const profileGroups = new Map<
@@ -201,16 +212,17 @@ export function prepareStyledTokens(
     return g;
   }
 
-  function featureProfileOf(p: StyleProfile): StyleProfile {
-    let fp = featureProfiles.get(p.styleSignature);
+  function featureProfileOf(p: StyleProfile, tag: string): StyleProfile {
+    const key = `${p.styleSignature}|feat:${tag}`;
+    let fp = featureProfiles.get(key);
     if (!fp) {
       fp = {
         ...p,
-        fontFeatureSettings: mergeFeatureSettings(p.fontFeatureSettings, featureTag!),
-        styleSignature: `${p.styleSignature}|feat:${featureTag}`,
+        fontFeatureSettings: mergeFeatureSettings(p.fontFeatureSettings, tag),
+        styleSignature: key,
         needsDomSandbox: true,
       };
-      featureProfiles.set(p.styleSignature, fp);
+      featureProfiles.set(key, fp);
     }
     return fp;
   }
@@ -219,9 +231,10 @@ export function prepareStyledTokens(
   function unitsFor(
     token: StyledTokenInput,
     text: string,
-    feature: boolean
+    featureTag: string | null
   ): MeasureUnit[] {
-    const prof = (p: StyleProfile) => (feature ? featureProfileOf(p) : p);
+    const prof = (p: StyleProfile) =>
+      featureTag ? featureProfileOf(p, featureTag) : p;
     if (!isMixed(token)) {
       return [{ text, profile: prof(token.profile) }];
     }
@@ -260,16 +273,20 @@ export function prepareStyledTokens(
     if (!cands) {
       cands = {
         tatweel: tatweelProvider.getCandidates(token.raw),
-        feature: featureProvider ? featureProvider.getCandidates(token.raw) : [],
+        feature: featureProviders.map((fp) => fp.getCandidates(token.raw)),
       };
       candidateCache.set(token.raw, cands);
     }
-    const base = unitsFor(token, token.raw, false);
-    const tatweel = cands.tatweel.map((c) => unitsFor(token, c.measureText, false));
-    const feature = cands.feature.map((c) => unitsFor(token, c.measureText, true));
+    const base = unitsFor(token, token.raw, null);
+    const tatweel = cands.tatweel.map((c) => unitsFor(token, c.measureText, null));
+    const feature = cands.feature.map((list, t) =>
+      featureDisabledFor(token, featureTags[t]!)
+        ? []
+        : list.map((c) => unitsFor(token, c.measureText, featureTags[t]!))
+    );
     request(base);
     tatweel.forEach(request);
-    feature.forEach(request);
+    feature.forEach((list) => list.forEach(request));
     return { cands, base, tatweel, feature };
   });
 
@@ -340,27 +357,34 @@ export function prepareStyledTokens(
         });
       }
 
-      const mergedFeatures = featureTag
-        ? mergeFeatureSettings(token.profile.fontFeatureSettings, featureTag)
-        : '';
-      plan.cands.feature.forEach((cand, i) => {
-        const measured = widthOf(plan.feature[i]!);
-        if (measured > baseWidth + 1.5) {
-          stretchOptions.push({
-            deltaWidth: measured - baseWidth,
-            penalty: cand.penalty,
-            quotaGroup: cand.quotaGroup,
-            // Keep the word's inherited features active alongside the terminal feature
-            renderVisual: (rawWord: string) => {
-              const rendered = cand.renderVisual(rawWord);
-              if (typeof rendered !== 'string') {
-                rendered.style.fontFeatureSettings = mergedFeatures;
-              }
-              return rendered;
-            },
-          });
-        }
-      });
+      // Feature alternate: the first tag (in priority order) whose variant really widens
+      // the word by more than 1.5px. Swashes that only reshape or even narrow it (e.g. a
+      // back-hooking Yaa that tucks under the previous letter) never become options.
+      for (let t = 0; t < featureTags.length; t++) {
+        const cand = plan.cands.feature[t]![0];
+        if (!cand || !plan.feature[t]![0]) continue;
+        const measured = widthOf(plan.feature[t]![0]!);
+        if (measured <= baseWidth + 1.5) continue;
+        const merged = mergeFeatureSettings(
+          token.profile.fontFeatureSettings,
+          featureTags[t]!
+        );
+        stretchOptions.push({
+          deltaWidth: measured - baseWidth,
+          penalty: cand.penalty,
+          quotaGroup: cand.quotaGroup,
+          featureTag: featureTags[t]!,
+          // Keep the word's inherited features active alongside the alternate
+          renderVisual: (rawWord: string) => {
+            const rendered = cand.renderVisual(rawWord);
+            if (typeof rendered !== 'string') {
+              rendered.style.fontFeatureSettings = merged;
+            }
+            return rendered;
+          },
+        });
+        break;
+      }
 
       stretchOptions.sort((a, b) => a.deltaWidth - b.deltaWidth);
       pw = {

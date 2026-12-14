@@ -1,6 +1,6 @@
 /**
  * 单个词向排版求解器暴露的离散伸展候选项。
- * 解耦具体延伸手段（v1 U+0640 延展符 / v2 显式 OpenType 词尾特性），
+ * 解耦具体延伸手段（v1 U+0640 延展符 / v2 显式 OpenType 变体特性），
  * 使 Knuth-Plass 求解器与 C-DOM 交互层无需感知底层字形机制。
  */
 export interface StretchOption {
@@ -8,8 +8,10 @@ export interface StretchOption {
   deltaWidth: number;
   /** 启用该档位的美学惩罚分（数值越小越优先） */
   penalty: number;
-  /** 可选的行级配额组（例如 v2 词尾舒展变体限额 'terminal'） */
+  /** 可选的行级配额组（例如 v2 变体特性限额 'alternate'） */
   quotaGroup?: string;
+  /** 产生该档位的 OpenType 特性标签（仅变体特性档位） */
+  featureTag?: string;
   /** 生成 C-DOM 底层视觉层的渲染结果 */
   renderVisual: (rawWord: string) => string | HTMLElement;
 }
@@ -60,12 +62,18 @@ export interface JustifyOptions {
   /** 每次完成排版渲染后的可选回调（包含字体异步加载触发的自动重排） */
   onLayout?: (lines: LineLayout[]) => void;
   /**
-   * v2 预留：由开发者显式传入用于行内补白的词尾 OpenType 特性标签（如 'jalt' | 'cswh' | 'ss04'）。
-   * 引擎不做黑盒特性猜测；未指定时仅使用 U+0640 延展符。
+   * v2：由开发者显式传入的 OpenType 变体特性标签（如 'jalt'），或按优先级排列的列表
+   * （如 ['jalt', 'cswh', 'swsh']）。对每个阿语词依次试用各标签（整词启用，变体出现在
+   * 词中或词尾均可），取第一个实测增宽超过 1.5px 的作为该词的变体档位；不增宽或变窄的
+   * 花饰一律丢弃。容器 CSS 已显式关闭（如 `"jalt" 0`）的标签对该词不予试用。
+   * 引擎不做黑盒特性猜测：只试用这里列出的标签；未指定时仅使用 U+0640 延展符。
    */
-  terminalFeature?: string;
-  /** v2 预留：单行内允许激活 terminalFeature 的最大次数，默认 1 */
-  maxTerminalPerLine?: number;
+  alternateFeatures?: string | string[];
+  /**
+   * v2：单行内允许激活变体特性的最大次数（建议 1~2），默认 1。行末一词享有优先权：
+   * 只要它的变体档位还放得下，行内其他词就不能占用该配额。
+   */
+  maxAlternatesPerLine?: number;
 }
 
 export interface JustifyController {

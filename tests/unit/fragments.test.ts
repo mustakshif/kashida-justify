@@ -142,7 +142,7 @@ describe('forced breaks', () => {
 });
 
 describe('mergeFeatureSettings', () => {
-  it('appends the terminal feature to existing settings', () => {
+  it('appends the alternate feature to existing settings', () => {
     expect(mergeFeatureSettings('normal', 'cswh')).toBe('"cswh" 1');
     expect(mergeFeatureSettings('"ss01"', 'cswh')).toBe('"ss01", "cswh" 1');
   });

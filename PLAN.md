@@ -26,7 +26,7 @@
 3. **软折行宽度不变量**：Knuth-Plass求解出的任意非末行，其在`word-spacing: 0`下的拉伸后总宽度$W_{\text{stretched}}$必须满足$W_{\text{stretched}} \le W_{\text{target}} - 0.5\text{px}$，严禁依赖负`word-spacing`压缩行宽，确保浏览器原生贪心软折行断点与动态规划断点100%重合。
 4. **绕开2D Canvas的OpenType特性盲区**：浏览器`CanvasRenderingContext2D.measureText()`忽略CSS `font-feature-settings`与自定义`font-variation-settings`。当容器启用非默认字体特性时，必须切换至`contain: layout style paint`隔离DOM沙盒执行单次批量测量，严禁在循环中交替读写DOM引发同步回流。
 5. **交互层纯内联对齐**：在`C-DOM`顶层透明交互层中，仅允许使用`display: inline`的`<span style="margin-inline-end: ${deltaWidth}px">`补偿词宽，禁止使用`display: inline-block`或`position: absolute`打碎段落无障碍树。
-6. **风格特性与对齐引擎解耦**：引擎绝不黑盒猜测或擅自开启`swsh`、`cswh`、`ssXX`等字体特性，也不解析无人实现的OpenType `JSTF`表或滥用会令字形横向失真的`wdth`字宽轴。开发者在CSS中启用的特性作为既定输入被如实测量；按需激活词尾变体的能力仅通过显式参数在v2扩展。
+6. **风格特性与对齐引擎解耦**：引擎绝不黑盒猜测或擅自开启`swsh`、`cswh`、`ssXX`等字体特性，也不解析无人实现的OpenType `JSTF`表或滥用会令字形横向失真的`wdth`字宽轴。开发者在CSS中启用的特性作为既定输入被如实测量；按需激活变体特性的能力仅通过显式参数在v2扩展。
 
 ---
 
@@ -68,7 +68,7 @@ export interface StretchOption {
   deltaWidth: number;
   /** 启用该档位的美学惩罚分（数值越小越优先） */
   penalty: number;
-  /** 可选的行级配额组（例如 v2 词尾变体限额 'terminal'） */
+  /** 可选的行级配额组（例如 v2 变体特性限额 'alternate'） */
   quotaGroup?: string;
   /** 生成视觉层节点内容（插入 U+0640 或包裹特性 <span>） */
   renderVisual: (rawWord: string) => string | HTMLElement;
@@ -89,10 +89,10 @@ export interface JustifyOptions {
   maxTatweelsPerWord?: number;
   /** 词间空格允许的无惩罚温和伸展上限倍率，默认 1.22 */
   maxGentleSpaceRatio?: number;
-  /** v2 预留：显式指定用于行内补白的词尾 OpenType 特性名（如 'jalt' | 'cswh'） */
-  terminalFeature?: string;
-  /** v2 预留：单行允许激活 terminalFeature 的最大次数，默认 1 */
-  maxTerminalPerLine?: number;
+  /** v2：显式指定用于行内补白的 OpenType 变体特性名或按优先级排列的列表（如 'jalt' | ['jalt', 'cswh', 'swsh']），不限词中词尾 */
+  alternateFeatures?: string | string[];
+  /** v2：单行允许激活 alternateFeatures 的最大次数，默认 1 */
+  maxAlternatesPerLine?: number;
 }
 
 export interface JustifyController {
@@ -185,5 +185,5 @@ export interface JustifyController {
   - **页内搜索**：Chrome、Safari、Firefox下对被拉长词执行原生搜索，均能命中且高亮框位置覆盖底层视觉字形。
 
 ### Phase 5：交互式Playground与v2 `FeatureProvider`扩展验证
-- **任务**：构建`playground/`可视化对比工作台（支持切换*Amiri*、*Noto Naskh Arabic*、*Cairo*、系统*Geeza Pro*，实时拖拽栏宽、切换开启/关闭标记浮层、检查双层透视对齐）；在不改动`knuth-plass.ts`与`c-dom.ts`的前提下，接入`terminalFeature`可选Provider验证架构扩展性。
+- **任务**：构建`playground/`可视化对比工作台（支持切换*Amiri*、*Noto Naskh Arabic*、*Cairo*、系统*Geeza Pro*，实时拖拽栏宽、切换开启/关闭标记浮层、检查双层透视对齐）；在不改动`knuth-plass.ts`与`c-dom.ts`的前提下，接入`alternateFeatures`可选Provider验证架构扩展性。
 - **验收门禁**：高分屏（2x/3x DPR）与125%缩放比下无字形拼接白缝、无选区偏移、深浅色主题切换瞬间自适应，构建产物gzip体积`<5KB`。
