@@ -58,6 +58,19 @@ function getContentBoxWidth(el: HTMLElement): number {
   return Math.max(0, borderBox - pl - pr - bl - br - scrollbar);
 }
 
+function loadedFaceCount(): number {
+  if (typeof document === 'undefined' || !document.fonts) return 0;
+  let n = 0;
+  try {
+    document.fonts.forEach((face) => {
+      if (face.status === 'loaded') n++;
+    });
+  } catch {
+    // Non-standard FontFaceSet
+  }
+  return n;
+}
+
 function toStyledInputs(tokens: TokenMetadata[]): StyledTokenInput[] {
   return tokens.map((t) => ({
     raw: t.raw,
@@ -118,6 +131,9 @@ function createParagraph(el: HTMLElement, options: JustifyOptions | undefined): 
   let near = !lazy;
   let stale = false;
   const attemptedFontSpecs = new Set<string>();
+  // Loaded FontFace count when the widths were last measured; a change means a WebFont
+  // finished loading since then and the cached widths may be fallback-font metrics.
+  let measuredFaceCount = -1;
 
   function triggerPendingWebFonts(rootProf: StyleProfile, tokenList: TokenMetadata[]): void {
     if (typeof document === 'undefined' || !document.fonts?.load) return;
@@ -162,6 +178,7 @@ function createParagraph(el: HTMLElement, options: JustifyOptions | undefined): 
         attemptedFontSpecs.clear();
       }
     }
+    measuredFaceCount = loadedFaceCount();
     prepared = prepareStyledTokens(
       toStyledInputs(tokens),
       currentRootProfile,
@@ -249,9 +266,19 @@ function createParagraph(el: HTMLElement, options: JustifyOptions | undefined): 
     invalidateMeasurements();
   }
 
+  // Safari fires `loading` but never `loadingdone` (and `check()` can report a face that is
+  // still loading as ready), so also wait for `ready` after every `loading` event and
+  // re-measure only when the set of loaded faces actually changed.
+  function onFontLoading(): void {
+    void document.fonts.ready.then(() => {
+      if (loadedFaceCount() !== measuredFaceCount) invalidateMeasurements();
+    });
+  }
+
   if (typeof document !== 'undefined' && document.fonts) {
     if (typeof document.fonts.addEventListener === 'function') {
       document.fonts.addEventListener('loadingdone', onFontLoadingDone);
+      document.fonts.addEventListener('loading', onFontLoading);
     }
     if (document.fonts.ready) {
       void document.fonts.ready.then(() => invalidateMeasurements());
@@ -270,6 +297,7 @@ function createParagraph(el: HTMLElement, options: JustifyOptions | undefined): 
       typeof document.fonts.removeEventListener === 'function'
     ) {
       document.fonts.removeEventListener('loadingdone', onFontLoadingDone);
+      document.fonts.removeEventListener('loading', onFontLoading);
     }
     renderer?.destroy();
     if (activeControllers.get(el) === controller) {
