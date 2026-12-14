@@ -219,6 +219,14 @@
         <select id="alternateSelect"></select>
       </label>
 
+      <label class="control-group" title="justify({ stretchStyle }) — minimal：每行塞满，kashida 只补余量；expansive：每行留出约 7% 给 kashida，集中在少数词上拉长">
+        <span>拉伸风格:</span>
+        <select id="stretchSelect">
+          <option value="minimal">minimal（默认）</option>
+          <option value="expansive">expansive（舒展）</option>
+        </select>
+      </label>
+
       <label class="control-group" title="justify({ maxKashidaWidth }) — 单个词借延展符最多加宽多少（em），按实测宽度计，与字体的 U+0640 宽窄无关">
         <span>单字最大拉伸:</span>
         <input id="kashidaSlider" type="range" min="0" max="2.5" step="0.05" value="1.25" />

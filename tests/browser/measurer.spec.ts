@@ -56,3 +56,97 @@ test('falls back to the DOM for a style whose Canvas widths disagree with the DO
     expect(Math.abs(skewed - dom)).toBeLessThan(0.3);
   }
 });
+
+test('measures Canvas widths under the content language', async ({ page }) => {
+  // Fonts can register ligatures only for a language system (BBC Reith Qalam: لم only with
+  // lang="ar"); a language-less Canvas then over-measures words the calibration did not sample.
+  await page.goto('/');
+  const measurerModule = `/@fs${process.cwd()}/src/measure/measurer.ts`;
+  const result = await page.evaluate(async (modulePath) => {
+    const { createBrowserMeasurer, extractStyleProfile } = await import(modulePath);
+    const wrapper = document.createElement('div');
+    wrapper.lang = 'ar';
+    const host = document.createElement('p');
+    host.dir = 'rtl';
+    host.style.font = '18px serif';
+    wrapper.appendChild(host);
+    document.body.appendChild(wrapper);
+    // Eight calibration samples without the ligature, then words that have it
+    const words = ['تتميز', 'الخطوط', 'بجمال', 'اتصال', 'حروفها', 'وانسيابها', 'على', 'السطر', 'لم', 'المسلحة'];
+    const dom = (w: string) => {
+      const s = document.createElement('span');
+      s.style.cssText = 'font: 18px serif; white-space: pre;';
+      s.textContent = w;
+      host.appendChild(s);
+      const v = s.getBoundingClientRect().width;
+      s.remove();
+      return v;
+    };
+
+    const proto = CanvasRenderingContext2D.prototype;
+    const original = proto.measureText;
+    const hasLang = 'lang' in proto;
+    proto.measureText = function (text: string) {
+      const m = original.call(this, text);
+      const lang = (this as { lang?: string }).lang;
+      const width = /لم/.test(text) && hasLang && lang !== 'ar' ? m.width + 7 : m.width;
+      return { ...m, width } as TextMetrics;
+    };
+    try {
+      const profile = extractStyleProfile(host);
+      const widths = createBrowserMeasurer().measureBatch(words, profile);
+      return { lang: profile.lang, rows: words.map((w) => [dom(w), widths.get(w)]) };
+    } finally {
+      proto.measureText = original;
+      wrapper.remove();
+    }
+  }, measurerModule);
+
+  expect(result.lang).toBe('ar');
+  for (const [dom, measured] of result.rows) {
+    expect(Math.abs(measured - dom)).toBeLessThan(0.3);
+  }
+});
+
+test('catches a pair adjustment Canvas drops between a letter and attached punctuation', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const measurerModule = `/@fs${process.cwd()}/src/measure/measurer.ts`;
+  const result = await page.evaluate(async (modulePath) => {
+    const { createBrowserMeasurer, extractStyleProfile } = await import(modulePath);
+    const host = document.createElement('p');
+    host.dir = 'rtl';
+    host.style.font = '18px serif';
+    document.body.appendChild(host);
+    // Eight punctuated words come first, so a sample of whole words would miss «السطر،»
+    const words = ['تعتمد،', 'فحسب،', 'الكلمات،', 'بعناية،', 'توازن،', 'الفقرة.', 'المصاحف،', 'الهامش،', 'السطر،'];
+    const dom = (w: string) => {
+      const s = document.createElement('span');
+      s.style.cssText = 'font: 18px serif; white-space: pre;';
+      s.textContent = w;
+      document.body.appendChild(s);
+      const v = s.getBoundingClientRect().width;
+      s.remove();
+      return v;
+    };
+    // Simulate Chromium Canvas dropping a font's ر + ، adjustment (Thmanyah Sans: 1.5px)
+    const proto = CanvasRenderingContext2D.prototype;
+    const original = proto.measureText;
+    proto.measureText = function (text: string) {
+      const m = original.call(this, text);
+      return { ...m, width: /ر،/.test(text) ? m.width - 1.5 : m.width } as TextMetrics;
+    };
+    try {
+      const widths = createBrowserMeasurer().measureBatch(words, extractStyleProfile(host));
+      return words.map((w) => [w, dom(w), widths.get(w)] as const);
+    } finally {
+      proto.measureText = original;
+      host.remove();
+    }
+  }, measurerModule);
+
+  for (const [word, dom, measured] of result) {
+    expect(Math.abs(measured! - dom), word).toBeLessThan(0.3);
+  }
+});

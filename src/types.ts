@@ -27,6 +27,10 @@ export interface PreparedWord {
   options: StretchOption[];
   /** A forced line break (`<br>`) follows this word: it always ends a line */
   forcedBreakAfter?: boolean;
+  /** 词首开引号、开括号的实测宽度（px）：该词位于行首时可悬挂出行首边界 */
+  hangStart?: number;
+  /** 词尾句读、闭引号、闭括号的实测宽度（px）：该词位于两端对齐行末时可悬挂出行末边界 */
+  hangEnd?: number;
 }
 
 export interface PreparedParagraph {
@@ -41,8 +45,12 @@ export interface LineLayout {
   words: PreparedWord[];
   /** 与 words 等长；null 表示该词保持原宽，非 null 为选中的延伸档位 */
   selectedOptions: Array<StretchOption | null>;
-  /** 该行在 word-spacing: 0 下应用延伸档位后的总像素宽度 */
+  /** 该行在 word-spacing: 0 下应用延伸档位后的总像素宽度（已扣除悬挂标点） */
   stretchedLineWidth: number;
+  /** 行首悬挂出边界的宽度（px），无悬挂时省略 */
+  hangStart?: number;
+  /** 行末悬挂出边界的宽度（px），无悬挂时省略 */
+  hangEnd?: number;
   /** 交由外层 text-align: justify（或早断行内联 span）均摊的单空格余量（px） */
   extraWordSpacing: number;
   /** 等效词距倍率：(spaceWidth + extraWordSpacing) / spaceWidth */
@@ -51,10 +59,14 @@ export interface LineLayout {
 }
 
 export interface JustifyOptions {
-  /** 渲染模式：默认 'c-dom'（双层零选区污染），可选 'single-dom'（单层轻量） */
+  /**
+   * 渲染模式：默认 'c-dom'（双层零选区污染），可选 'single-dom'（单层轻量）。
+   * 带 `line-clamp` 的元素始终按 'single-dom' 渲染：WebKit 只要截断内容里有定位元素就会误加省略号，
+   * 而 C-DOM 双层叠放离不开定位。单层模式复制时同样剔除 U+0640。
+   */
   mode?: 'c-dom' | 'single-dom';
   /**
-   * 单个词借延展符最多加宽多少，以 em（该词字号）计，默认 1.25。各字体的 U+0640 宽度相差
+   * 单个词借延展符最多加宽多少，以 em（该词字号）计，默认 1.25（舒展风格下默认 2）。各字体的 U+0640 宽度相差
    * 近 4 倍（约 0.08em～0.29em），按宽度限制才能让不同字体拉伸幅度一致；惩罚同样按加宽的
    * 宽度计算，逐级递增，深度拉伸只在窄栏别无他法时才出现。
    */
@@ -64,6 +76,20 @@ export interface JustifyOptions {
    * 生成，这个上限决定生成多少档；实际可用档位再由 maxKashidaWidth 按实测宽度截断。
    */
   maxTatweelsPerWord?: number;
+  /**
+   * 拉伸风格，默认 'minimal'：每行尽量多放词，kashida 只补齐塞满后剩下的少量空隙。
+   * 'expansive'（舒展）：每行有意少放一点词，给 kashida 留出约行宽 13% 的空间，段落里
+   * kashida 更多、更长，接近传统书籍的舒展排法；代价是段落通常多出几行。单词拉伸上限
+   * maxKashidaWidth 在此模式下默认为 2em。空格始终不压缩到自然宽度以下。
+   */
+  stretchStyle?: 'minimal' | 'expansive';
+  /**
+   * 标点悬挂，默认开启：两端对齐行末的句读（، . ؛ : 等）与闭引号、闭括号，以及行首的开引号、
+   * 开括号，伸出版心边界，让文字的视觉边缘对齐。可悬挂的距离以元素到最近的裁剪边界（overflow
+   * 不为 visible 的祖先、`contain: paint`、视口）之间的余量为限，余量不足时只悬挂一部分或不悬挂，
+   * 标点不会被裁掉，也不会撑出滚动条。设为 false 关闭。
+   */
+  hangingPunctuation?: boolean;
   /** 词间空格允许的温和伸展上限倍率，超出后陡增惩罚，默认 1.22 */
   maxGentleSpaceRatio?: number;
   /** 是否自动挂载 ResizeObserver 响应容器宽度变化，默认 true */
@@ -96,6 +122,12 @@ export interface JustifyController {
   relayout: () => void;
   /** 字体、字号或 CSS font-feature-settings 变更后重新采样测量 */
   reprepare: () => void;
+  /**
+   * 合并新选项并同步重排（惰性段落若远离视口，则推迟到进入视口时）。`mode`可切换；
+   * `lazy`与`observeResize`以创建时为准。段落内容变化时应`destroy()`后重新`justify()`。
+   * 有此方法后，`justify`可直接用作Svelte Action：`<p use:justify={options}>`。
+   */
+  update: (options?: JustifyOptions) => void;
   /** 获取最近一次计算的排版行数据（用于诊断与指标展示） */
   getLastLayout: () => LineLayout[];
   /** 获取当前缓存的预测量段落数据 */

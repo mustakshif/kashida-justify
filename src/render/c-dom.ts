@@ -1,6 +1,6 @@
 import type { LineLayout } from '../types';
 import type { TokenMetadata } from './inline-tree';
-import { renderLines } from './lines';
+import { hangBox, renderLines } from './lines';
 
 export interface CDomRenderer {
   render(
@@ -15,9 +15,13 @@ export interface CDomRenderer {
 
 const STYLE_ELEMENT_ATTR = 'data-kashida-styles';
 
-function ensureCDomStyles(): void {
+/** Injects the layer styles once per document, and once per shadow root hosting a paragraph. */
+function ensureCDomStyles(hostEl: HTMLElement): void {
   if (typeof document === 'undefined') return;
-  if (document.querySelector(`style[${STYLE_ELEMENT_ATTR}]`)) return;
+  const root = hostEl.getRootNode();
+  const inShadow = typeof ShadowRoot !== 'undefined' && root instanceof ShadowRoot;
+  const scope: ParentNode = inShadow ? (root as ShadowRoot) : document;
+  if (scope.querySelector(`style[${STYLE_ELEMENT_ATTR}]`)) return;
 
   const style = document.createElement('style');
   style.setAttribute(STYLE_ELEMENT_ATTR, '');
@@ -50,7 +54,8 @@ function ensureCDomStyles(): void {
   -webkit-text-fill-color: rgba(239, 68, 68, 0.65) !important;
 }
 `;
-  document.head.appendChild(style);
+  if (inShadow) (root as ShadowRoot).prepend(style);
+  else document.head.appendChild(style);
 }
 
 /**
@@ -65,7 +70,7 @@ export function createCDomRenderer(
   hostEl: HTMLElement,
   originalHTML: string
 ): CDomRenderer {
-  ensureCDomStyles();
+  ensureCDomStyles(hostEl);
 
   const rootSpan = document.createElement('span');
   rootSpan.setAttribute('data-kashida-root', '');
@@ -78,7 +83,10 @@ export function createCDomRenderer(
   visualEl.setAttribute('inert', '');
   visualEl.style.cssText = [
     'display: block',
-    'text-align: justify',
+    'text-align: justify !important',
+    // The browser must break greedily where the solver's widths say; text-wrap: pretty or
+    // balance inherited from the host would pick other break points
+    'text-wrap: wrap',
     'margin: 0',
     'user-select: none',
     '-webkit-user-select: none',
@@ -89,7 +97,8 @@ export function createCDomRenderer(
   interactiveEl.setAttribute('data-kashida-interactive', '');
   interactiveEl.style.cssText = [
     'display: block',
-    'text-align: justify',
+    'text-align: justify !important',
+    'text-wrap: wrap',
     'margin: 0',
     'position: absolute',
     'inset: 0',
@@ -108,18 +117,24 @@ export function createCDomRenderer(
     // Read by the caller in the batched read phase, so rendering never forces a style recalc
     hostWordSpacing: number
   ): void {
+    // Widen both layers into the room punctuation hangs into (see hangBox)
+    const box = hangBox(lines);
+    visualEl.style.marginInlineStart = box.start > 0 ? `${(-box.start).toFixed(2)}px` : '';
+    visualEl.style.marginInlineEnd = box.end > 0 ? `${(-box.end).toFixed(2)}px` : '';
+    interactiveEl.style.insetInlineStart = `${(-box.start).toFixed(2)}px`;
+    interactiveEl.style.insetInlineEnd = `${(-box.end).toFixed(2)}px`;
     const visualFrag = document.createDocumentFragment();
     const interactiveFrag = document.createDocumentFragment();
     renderLines(visualFrag, lines, spaceWidth, targetWidth, tokens, {
       kind: 'visual',
       disablePointerEvents: true,
       keepIds: false,
-    }, hostWordSpacing);
+    }, hostWordSpacing, box);
     renderLines(interactiveFrag, lines, spaceWidth, targetWidth, tokens, {
       kind: 'interactive',
       disablePointerEvents: false,
       keepIds: true,
-    }, hostWordSpacing);
+    }, hostWordSpacing, box);
     visualEl.replaceChildren(visualFrag);
     interactiveEl.replaceChildren(interactiveFrag);
   }

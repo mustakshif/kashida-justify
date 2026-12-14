@@ -6,13 +6,9 @@ import {
 } from '../../src/arabic/naskh-rules';
 
 describe('naskh-rules', () => {
-  it('never splits mandatory Lam-Alef ligature or stretches 2-letter particles', () => {
+  it('never splits mandatory Lam-Alef ligature', () => {
     expect(findBestKashidaSlot('فلا')).toBeNull();
     expect(findBestKashidaSlot('لا')).toBeNull();
-    expect(findBestKashidaSlot('في')).toBeNull();
-    expect(findBestKashidaSlot('من')).toBeNull();
-    expect(findBestKashidaSlot('بل')).toBeNull();
-    expect(findBestKashidaSlot('عن')).toBeNull();
 
     const kalimaat = findBestKashidaSlot('الكلمات');
     expect(kalimaat).not.toBeNull();
@@ -25,6 +21,24 @@ describe('naskh-rules', () => {
     const injectedWasalat = injectTatweels('الوصلات', wasalat!.insertAt, 1);
     expect(injectedWasalat).not.toContain('ل\u0640ا');
     expect(injectedWasalat).not.toContain('ال\u0640');
+  });
+
+  it('stretches short words only as the last resort, Seen/Sad openers excepted', () => {
+    for (const [word, out] of [
+      ['في', 'ف\u0640ي'],
+      ['عن', 'ع\u0640ن'],
+      ['بل', 'ب\u0640ل'],
+      ['كان', 'ك\u0640ان'],
+    ] as const) {
+      const slot = findBestKashidaSlot(word);
+      expect(slot?.tier, word).toBe(3);
+      expect(injectTatweels(word, slot!.insertAt, 1)).toBe(out);
+    }
+    const shuh = findBestKashidaSlot('شح');
+    expect(shuh?.tier).toBe(2);
+    expect(injectTatweels('شح', shuh!.insertAt, 1)).toBe('ش\u0640ح');
+    // A short join into Raa/Zay still stays closed
+    expect(findBestKashidaSlot('بر')).toBeNull();
   });
 
   it('returns null for words with no connected cursive pair', () => {

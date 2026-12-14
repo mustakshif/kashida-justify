@@ -1,4 +1,4 @@
-import { layoutParagraph } from '../layout/knuth-plass';
+import { layoutParagraph, type HangRoom } from '../layout/knuth-plass';
 import {
   createBrowserMeasurer,
   type StyleProfile,
@@ -58,6 +58,56 @@ function getContentBoxWidth(el: HTMLElement): number {
   return Math.max(0, borderBox - pl - pr - bl - br - scrollbar);
 }
 
+/**
+ * Whether `line-clamp` truncates the element. WebKit adds its ellipsis whenever the clamped
+ * content holds a positioned box, which the C-DOM layers need, so clamped elements are
+ * rendered single-DOM (copying still strips the tatweels).
+ */
+function isLineClamped(el: HTMLElement): boolean {
+  const cs = getComputedStyle(el);
+  const clamp =
+    cs.getPropertyValue('-webkit-line-clamp') || cs.getPropertyValue('line-clamp');
+  return clamp !== '' && clamp !== 'none';
+}
+
+function clipsOverflow(cs: CSSStyleDeclaration): boolean {
+  if (cs.overflowX !== 'visible') return true; // hidden, clip, auto, scroll
+  const contain = cs.contain;
+  return /\b(paint|strict|content)\b/.test(contain);
+}
+
+/**
+ * Room (px) between the element's content box and the nearest clip on each inline side:
+ * its own padding when it clips overflow (e.g. `line-clamp`), any ancestor that clips or
+ * scrolls, and the viewport. Hanging punctuation stays within it, so it is never cut off
+ * and never adds a scrollbar.
+ */
+function readHangRoom(el: HTMLElement): HangRoom {
+  const rect = el.getBoundingClientRect();
+  const cs = getComputedStyle(el);
+  const contentLeft =
+    rect.left + (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0);
+  const contentRight =
+    rect.right - (parseFloat(cs.borderRightWidth) || 0) - (parseFloat(cs.paddingRight) || 0);
+  const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+  let left = contentLeft;
+  let right = viewportWidth - contentRight;
+  for (let a: Element | null = el; a && a !== document.documentElement; ) {
+    const acs = a === el ? cs : getComputedStyle(a);
+    if (a !== document.body && clipsOverflow(acs)) {
+      const r = a === el ? rect : a.getBoundingClientRect();
+      const clipLeft = r.left + a.clientLeft;
+      left = Math.min(left, contentLeft - clipLeft);
+      right = Math.min(right, clipLeft + a.clientWidth - contentRight);
+    }
+    const parent: Element | null = a.parentElement;
+    a = parent ?? ((a.getRootNode() as ShadowRoot).host || null);
+  }
+  left = Math.max(0, Math.floor(left));
+  right = Math.max(0, Math.floor(right));
+  return cs.direction === 'rtl' ? { start: right, end: left } : { start: left, end: right };
+}
+
 function loadedFaceCount(): number {
   if (typeof document === 'undefined' || !document.fonts) return 0;
   let n = 0;
@@ -108,12 +158,13 @@ interface Renderer {
   destroy(): void;
 }
 
-function createParagraph(el: HTMLElement, options: JustifyOptions | undefined): Paragraph {
+function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undefined): Paragraph {
   activeControllers.get(el)?.destroy();
-  const mode = options?.mode ?? 'c-dom';
+  // Replaced by update(); `lazy` and `observeResize` stay as created
+  let options: JustifyOptions | undefined = initialOptions;
+  let mode = options?.mode ?? 'c-dom';
   const lazy = options?.lazy === true;
   const originalHTML = el.innerHTML;
-  const originalTextAlign = el.style.textAlign;
   const measurer = getSharedMeasurer();
 
   let tokens: TokenMetadata[] = [];
@@ -124,7 +175,10 @@ function createParagraph(el: HTMLElement, options: JustifyOptions | undefined): 
   let lastWidth = -1;
   let targetWidth = -1;
   let hostWordSpacing = 0;
+  let hangRoom: HangRoom = { start: 0, end: 0 };
   let needsPrepare = true;
+  // Sampled in prepare() before the renderer is created
+  let lineClamped = false;
   let destroyed = false;
   // Lazy mode: whether the paragraph is near the viewport, and whether its layout went
   // out of date (resize, font load) while it was far away.
@@ -178,6 +232,7 @@ function createParagraph(el: HTMLElement, options: JustifyOptions | undefined): 
         attemptedFontSpecs.clear();
       }
     }
+    if (!renderer) lineClamped = isLineClamped(el);
     measuredFaceCount = loadedFaceCount();
     prepared = prepareStyledTokens(
       toStyledInputs(tokens),
@@ -194,6 +249,7 @@ function createParagraph(el: HTMLElement, options: JustifyOptions | undefined): 
     if (destroyed) return;
     targetWidth = knownWidth ?? getContentBoxWidth(el);
     hostWordSpacing = parseFloat(getComputedStyle(el).wordSpacing) || 0;
+    hangRoom = options?.hangingPunctuation === false ? { start: 0, end: 0 } : readHangRoom(el);
   }
 
   /** Phase 3: pure layout, then DOM writes. */
@@ -201,14 +257,14 @@ function createParagraph(el: HTMLElement, options: JustifyOptions | undefined): 
     if (destroyed || !prepared) return;
     if (!renderer) {
       renderer =
-        mode === 'single-dom'
-          ? createSingleDomRenderer(el, originalHTML, originalTextAlign)
+        mode === 'single-dom' || lineClamped
+          ? createSingleDomRenderer(el, originalHTML)
           : createCDomRenderer(el, originalHTML);
     }
     if (targetWidth <= 0) return;
     lastWidth = targetWidth;
     stale = false;
-    lastLines = layoutParagraph(prepared, targetWidth, options);
+    lastLines = layoutParagraph(prepared, targetWidth, options, hangRoom);
     renderer.render(lastLines, prepared.spaceWidth, targetWidth, tokens, hostWordSpacing);
     options?.onLayout?.(lastLines);
   }
@@ -248,9 +304,24 @@ function createParagraph(el: HTMLElement, options: JustifyOptions | undefined): 
     options?.observeResize !== false &&
     observeResize(el, (width) => {
       if (destroyed || !renderer) return;
-      if (Math.abs(width - lastWidth) <= 0.5) return;
+      if (rootFontChanged()) {
+        // Responsive font sizes (media queries, clamp()/vw) change the cached word widths,
+        // sometimes without changing the width; the height change still reports here.
+        needsPrepare = true;
+      } else if (Math.abs(width - lastWidth) <= 0.5) {
+        return;
+      }
       requestLayout(width);
     });
+
+  function rootFontChanged(): boolean {
+    if (!currentRootProfile) return false;
+    const cs = getComputedStyle(el);
+    return (
+      `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}` !==
+      currentRootProfile.font
+    );
+  }
 
   const observingIntersection =
     lazy &&
@@ -305,9 +376,28 @@ function createParagraph(el: HTMLElement, options: JustifyOptions | undefined): 
     }
   }
 
+  function update(next?: JustifyOptions): void {
+    if (destroyed) return;
+    options = { ...options, ...next };
+    const nextMode = options.mode ?? 'c-dom';
+    if (nextMode !== mode) {
+      // Restore the original markup; the next commit builds the new renderer on it
+      renderer?.destroy();
+      renderer = null;
+      mode = nextMode;
+    }
+    needsPrepare = true;
+    if (!near) {
+      stale = true;
+      return;
+    }
+    runLayoutBatch([[job, null]]);
+  }
+
   const controller: JustifyController = {
     relayout,
     reprepare,
+    update,
     getLastLayout: () => lastLines,
     getPrepared: () => {
       prepare();
@@ -340,19 +430,30 @@ export function justify(el: HTMLElement, options?: JustifyOptions): JustifyContr
   return justifyAll([el], options)[0]!;
 }
 
+function resolveTargets(
+  targets: string | Iterable<HTMLElement>,
+  root: ParentNode | undefined
+): HTMLElement[] {
+  if (typeof targets !== 'string') return Array.from(targets);
+  const scope = root ?? (typeof document !== 'undefined' ? document : null);
+  return scope ? Array.from(scope.querySelectorAll<HTMLElement>(targets)) : [];
+}
+
 /**
- * Justifies several paragraphs at once. All measuring and width reads happen before any
+ * Justifies several paragraphs at once: a CSS selector (matched in `root`, by default the
+ * document) or any iterable of elements. All measuring and width reads happen before any
  * paragraph is rewritten, so the page is laid out once for the whole set instead of once
  * per paragraph. With `lazy: true`, only paragraphs near the viewport are laid out now.
  */
 export function justifyAll(
-  elements: Iterable<HTMLElement>,
-  options?: JustifyOptions
+  targets: string | Iterable<HTMLElement>,
+  options?: JustifyOptions,
+  root?: ParentNode
 ): JustifyController[] {
-  const paragraphs = Array.from(elements, (el) => createParagraph(el, options));
+  const els = resolveTargets(targets, root);
+  const paragraphs = els.map((el) => createParagraph(el, options));
   // Lazy mode: decide from one batch of reads which paragraphs are already near the
   // viewport, so they are justified before the first paint instead of a frame later.
-  const els = Array.from(elements);
   const batch: Array<[LayoutJob, number | null]> = [];
   paragraphs.forEach((p, i) => {
     if (!p.deferInitialLayout || isNearViewport(els[i]!.getBoundingClientRect())) {

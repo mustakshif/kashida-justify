@@ -16,8 +16,9 @@
 - 安装依赖：`pnpm install`
 - 启动交互调试台：`pnpm dev`
 - 运行单元测试：`pnpm test`
-- 运行浏览器端到端对齐测试：`pnpm test:browser`
-- 类型检查与构建：`pnpm build`
+- 运行浏览器端到端对齐测试：`pnpm test:browser`（本地默认Chromium与WebKit；Playwright的Firefox在macOS 27上无法启动，CI中始终运行，本地可用`PW_FIREFOX=1`开启）
+- 类型检查与构建：`pnpm build`（ESM/CJS包入口`index`、`auto`、`element`，以及CDN用IIFE包`kashida-justify.global.js`、`auto.global.js`）
+- 发包体检：`pnpm check:package`（`publint`与`attw`，需先构建）
 
 ## 3. 推进纪律
 

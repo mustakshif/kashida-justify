@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// Playwright's Firefox build does not start on every local OS release (e.g. macOS 27), so it
+// always runs in CI and locally on request with PW_FIREFOX=1.
+const withFirefox = !!process.env.CI || !!process.env.PW_FIREFOX;
+
 export default defineConfig({
   testDir: './tests/browser',
   fullyParallel: true,
@@ -15,6 +19,11 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },
+    {
+      name: 'webkit',
+      use: { ...devices['Desktop Safari'] },
+    },
+    ...(withFirefox ? [{ name: 'firefox', use: { ...devices['Desktop Firefox'] } }] : []),
   ],
   webServer: {
     command: 'pnpm exec vite playground --port 4173 --strictPort --host 127.0.0.1',

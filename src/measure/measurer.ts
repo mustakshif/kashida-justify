@@ -15,6 +15,11 @@ export interface StyleProfile {
   letterSpacing: string;
   wordSpacing: string;
   textTransform: string;
+  /**
+   * Content language (nearest `lang`, '' if none). Fonts may register ligatures only under a
+   * language system (BBC Reith Qalam: لم, في only with `lang="ar"`), so it changes widths.
+   */
+  lang?: string;
   styleSignature: string;
   needsDomSandbox: boolean;
 }
@@ -48,6 +53,18 @@ function getFontLoadFingerprint(fontSpec: string): string {
   return `${loadedCount}:${specLoaded ? 1 : 0}`;
 }
 
+/** Nearest `lang` attribute, crossing shadow-root boundaries; '' when none is set. */
+function resolveLang(el: Element): string {
+  let node: Element | null = el;
+  while (node) {
+    const owner = node.closest('[lang]');
+    if (owner) return owner.getAttribute('lang') ?? '';
+    const root = node.getRootNode();
+    node = typeof ShadowRoot !== 'undefined' && root instanceof ShadowRoot ? root.host : null;
+  }
+  return '';
+}
+
 /**
  * Extracts typography and OpenType feature settings from an element.
  * Embeds a live FontFaceSet load fingerprint in `styleSignature` so fallback-font
@@ -73,6 +90,7 @@ export function extractStyleProfile(el: HTMLElement): StyleProfile {
   const letterSpacing = cs.letterSpacing || 'normal';
   const wordSpacing = cs.wordSpacing || '0px';
   const textTransform = cs.textTransform || 'none';
+  const lang = resolveLang(el);
 
   // The Canvas fast path only honours the `font` shorthand built above. Anything else
   // that changes advance widths must be measured in the DOM sandbox.
@@ -104,6 +122,7 @@ export function extractStyleProfile(el: HTMLElement): StyleProfile {
     letterSpacing,
     wordSpacing,
     textTransform,
+    lang,
     fontFingerprint,
   ].join('|');
 
@@ -124,6 +143,7 @@ export function extractStyleProfile(el: HTMLElement): StyleProfile {
     letterSpacing,
     wordSpacing,
     textTransform,
+    lang,
     styleSignature,
     needsDomSandbox,
   };
@@ -140,8 +160,41 @@ const NON_ARABIC_TEXT = /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF0-9]/;
  * of the same style do not (WebKit shapes Latin differently in Canvas), so a verdict reached
  * on an Arabic-only paragraph must not be reused for Latin words that show up later.
  */
-function scriptClass(s: string): 'arabic' | 'other' {
-  return NON_ARABIC_TEXT.test(s) ? 'other' : 'arabic';
+type ScriptClass = 'arabic' | 'arabic-punct' | 'other';
+
+// A letter (with its marks) right before punctuation, and punctuation right before a letter
+// (global, for matchAll only: test() would leave lastIndex behind)
+const LETTER_THEN_PUNCT = /(\p{L}\p{M}*)([\p{P}\p{S}]+)/gu;
+const PUNCT_THEN_LETTER = /([\p{P}\p{S}]+)(\p{L})/gu;
+const LETTER_BESIDE_PUNCT = /\p{L}\p{M}*[\p{P}\p{S}]|[\p{P}\p{S}]\p{L}/u;
+const TATWEEL = '\u0640';
+const MAX_BOUNDARY_PROBES = 24;
+
+/**
+ * Punctuation is shaped apart from the letters next to it by Canvas in Chromium, but
+ * together with them in the DOM, so pair adjustments a font makes there go missing: Thmanyah
+ * Sans adds 1.5px between ر and ، in the DOM only, and every line holding «السطر،» then
+ * overflowed. Arabic words with attached punctuation are therefore calibrated as a class of
+ * their own.
+ */
+function scriptClass(s: string): ScriptClass {
+  if (NON_ARABIC_TEXT.test(s)) return 'other';
+  return LETTER_BESIDE_PUNCT.test(s) ? 'arabic-punct' : 'arabic';
+}
+
+/**
+ * Short probes for every letter/punctuation boundary in `strings`, the letter kept in its
+ * in-word form by a Tatweel on its far side (e.g. «ـر،» for «السطر،»). A sample of whole
+ * words would rarely contain the one letter pair a font adjusts.
+ */
+function boundaryProbes(strings: string[]): string[] {
+  const probes = new Set<string>();
+  for (const s of strings) {
+    for (const m of s.matchAll(LETTER_THEN_PUNCT)) probes.add(TATWEEL + m[1]! + m[2]!);
+    for (const m of s.matchAll(PUNCT_THEN_LETTER)) probes.add(m[1]! + m[2]! + TATWEEL);
+    if (probes.size >= MAX_BOUNDARY_PROBES) break;
+  }
+  return Array.from(probes).slice(0, MAX_BOUNDARY_PROBES);
 }
 
 /**
@@ -231,9 +284,13 @@ export function createBrowserMeasurer(): TextMeasurer {
 
     evictIfNeeded();
 
-    if (!profile.needsDomSandbox) {
-      const ctx = getCanvasContext();
+    const ctx = profile.needsDomSandbox ? null : getCanvasContext();
+    // Canvas shapes without a language unless `lang` is supported; where it is not, a
+    // language-tagged style goes to the DOM, since its ligatures may differ.
+    const canvasLangOk = ctx !== null && (!profile.lang || 'lang' in ctx);
+    if (ctx && canvasLangOk) {
       ctx.font = profile.font;
+      if ('lang' in ctx) (ctx as { lang: string }).lang = profile.lang ?? '';
       const byClass = new Map<string, string[]>();
       for (const str of uncached) {
         const key = `${profile.styleSignature}\0${scriptClass(str)}`;
@@ -248,7 +305,10 @@ export function createBrowserMeasurer(): TextMeasurer {
       const domWidths = new Map<string, number>();
       const unknown = Array.from(byClass).filter(([key]) => !canvasTrusted.has(key));
       if (unknown.length > 0) {
-        const samples = unknown.map(([, list]) => list.slice(0, CALIBRATION_SAMPLE_SIZE));
+        const samples = unknown.map(([key, list]) => {
+          const sample = list.slice(0, CALIBRATION_SAMPLE_SIZE);
+          return key.endsWith('\0arabic-punct') ? sample.concat(boundaryProbes(list)) : sample;
+        });
         const flat = samples.flat();
         const measured = measureInSandbox(flat, profile);
         flat.forEach((str, i) => domWidths.set(str, measured[i]!));
@@ -315,6 +375,7 @@ export function createBrowserMeasurer(): TextMeasurer {
     sandbox.style.letterSpacing = profile.letterSpacing;
     sandbox.style.wordSpacing = profile.wordSpacing;
     sandbox.style.textTransform = profile.textTransform;
+    sandbox.setAttribute('lang', profile.lang ?? '');
 
     const frag = document.createDocumentFragment();
     const spans: HTMLSpanElement[] = new Array(strings.length);

@@ -57,9 +57,17 @@ function isTextless(el: Element): boolean {
   return text === '' || el.children.length > 0;
 }
 
+/**
+ * Absolutely positioned or fixed elements take no room in the line (e.g. screen-reader-only
+ * text such as `.sr-only`), so their text must not become words.
+ */
+function isOutOfFlow(cs: CSSStyleDeclaration): boolean {
+  return cs.position === 'absolute' || cs.position === 'fixed';
+}
+
 function measureAtomicWidth(el: Element): number {
   const cs = getComputedStyle(el);
-  if (cs.display === 'none') return 0;
+  if (cs.display === 'none' || isOutOfFlow(cs)) return 0;
   const margins =
     (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
   const box =
@@ -191,7 +199,8 @@ export function extractInlineTokens(root: HTMLElement): {
     }
     if (tag === 'wbr') return;
 
-    if (isTextless(el) || getComputedStyle(el).display === 'none') {
+    const cs = getComputedStyle(el);
+    if (isTextless(el) || cs.display === 'none' || isOutOfFlow(cs)) {
       pushFragment({
         text: ATOMIC_PLACEHOLDER,
         ancestors,

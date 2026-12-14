@@ -1,6 +1,7 @@
-import { hasArabicLetter } from '../arabic/joining';
+import { COMBINING_MARK_RE, DUAL_JOIN, RIGHT_JOIN, hasArabicLetter } from '../arabic/joining';
 import { BREAKABLE_SPACE_RE, distributeInsertions } from '../text/fragments';
 import { findBestKashidaSlot, injectTatweels } from '../arabic/naskh-rules';
+import { hangableRuns } from '../text/punctuation';
 import type {
   JustifyOptions,
   PreparedParagraph,
@@ -68,6 +69,8 @@ export const REFERENCE_TATWEEL_EM = 0.18;
 
 /** Default per-word Kashida elongation limit, in em. */
 export const DEFAULT_MAX_KASHIDA_EM = 1.25;
+/** Per-word cap when `stretchStyle` is 'expansive': longer elongations are the point. */
+export const EXPANSIVE_MAX_KASHIDA_EM = 2;
 
 /** Default hard ceiling on U+0640 per word: reaches the default em limit even in the narrowest Tatweel seen (~0.076em). */
 export const DEFAULT_MAX_TATWEELS = 16;
@@ -81,6 +84,20 @@ export function tatweelWidthPenalty(tier: 1 | 2 | 3, units: number): number {
   if (units <= 0) return 0;
   const whole = Math.floor(units);
   return computeRoundRobinPenalty(tier, whole) + (units - whole) * stepPenalty(tier, whole + 1);
+}
+
+/**
+ * Expansive style ladder: a fixed cost to start elongating a word (cheaper in better
+ * slots), then near-linear per unit, turning convex only past ~3 reference Tatweels. The
+ * line allocator therefore lengthens words it already stretches before opening new
+ * ones: a few long kashidas per line, as in classical book setting, instead of the
+ * default ladder's thin spread of one-unit kashidas across every word.
+ */
+export function expansiveTatweelPenalty(tier: 1 | 2 | 3, units: number): number {
+  if (units <= 0) return 0;
+  const start = tier === 1 ? 3 : tier === 2 ? 4.5 : 7;
+  const over = Math.max(0, units - 3);
+  return start + units * 1.2 + over * over * 0.5;
 }
 
 /**
@@ -174,6 +191,27 @@ interface MeasureUnit {
 }
 
 const ZWJ = '\u200D';
+const TATWEEL = '\u0640';
+
+/** Last (or first) letter of a piece, skipping combining marks. */
+function edgeLetter(text: string, fromEnd: boolean): string {
+  const chars = Array.from(text);
+  if (fromEnd) chars.reverse();
+  return chars.find((c) => !COMBINING_MARK_RE.test(c)) ?? '';
+}
+
+/**
+ * Whether the browser joins the letters across this fragment boundary. Only then does
+ * piecewise measurement need ZWJs: forcing a join where none happens (قريش before a `[36]`
+ * footnote) measures a medial شـ instead of the final ش and under-measures the word.
+ */
+function joinsAcross(before: string, after: string): boolean {
+  const a = edgeLetter(before, true);
+  const b = edgeLetter(after, false);
+  const leftJoining = DUAL_JOIN.has(a) || a === TATWEEL;
+  const rightJoining = DUAL_JOIN.has(b) || RIGHT_JOIN.has(b) || b === TATWEEL;
+  return leftJoining && rightJoining;
+}
 
 /** True when the word must be measured piecewise (mixed styles or atomic pieces). */
 function isMixed(token: StyledTokenInput): boolean {
@@ -207,11 +245,17 @@ export function prepareStyledTokens(
   }
 
   const maxTatweels = options?.maxTatweelsPerWord ?? DEFAULT_MAX_TATWEELS;
-  const maxKashidaEm = Math.max(0, options?.maxKashidaWidth ?? DEFAULT_MAX_KASHIDA_EM);
+  const expansive = options?.stretchStyle === 'expansive';
+  const maxKashidaEm = Math.max(
+    0,
+    options?.maxKashidaWidth ??
+      (options?.stretchStyle === 'expansive' ? EXPANSIVE_MAX_KASHIDA_EM : DEFAULT_MAX_KASHIDA_EM)
+  );
   const tatweelProvider = createTatweelProvider(maxTatweels);
   // Developer-specified feature alternates, in priority order (e.g. jalt > cswh > swsh)
   const featureTags = normalizeAlternateFeatures(options?.alternateFeatures);
   const featureProviders = featureTags.map((tag) => createFeatureProvider(tag));
+  const hanging = options?.hangingPunctuation !== false;
 
   const candidateCache = new Map<
     string,
@@ -272,9 +316,14 @@ export function prepareStyledTokens(
       if (f.fixedWidth !== undefined) {
         return { text: f.text, profile: f.profile, fixedWidth: f.fixedWidth };
       }
-      const prevText = idx > 0 && frags[idx - 1]!.fixedWidth === undefined;
+      const prevText =
+        idx > 0 &&
+        frags[idx - 1]!.fixedWidth === undefined &&
+        joinsAcross(pieces[idx - 1]!, pieces[idx]!);
       const nextText =
-        idx < frags.length - 1 && frags[idx + 1]!.fixedWidth === undefined;
+        idx < frags.length - 1 &&
+        frags[idx + 1]!.fixedWidth === undefined &&
+        joinsAcross(pieces[idx]!, pieces[idx + 1]!);
       return {
         text: (prevText ? ZWJ : '') + pieces[idx]! + (nextText ? ZWJ : ''),
         profile: prof(f.profile),
@@ -301,6 +350,27 @@ export function prepareStyledTokens(
   spaceGroup.strings.add('اا');
   spaceGroup.strings.add(' ');
 
+  /**
+   * Hangable punctuation of a token, measured on its own (punctuation never joins) in the
+   * style of the fragment holding it. A run split across fragments or touching an atomic
+   * element does not hang.
+   */
+  function hangUnits(token: StyledTokenInput): { lead?: MeasureUnit; trail?: MeasureUnit } {
+    const { lead, trail } = hangableRuns(token.raw);
+    if (!lead && !trail) return {};
+    const frags = token.fragments;
+    const first = frags ? frags[0]! : null;
+    const last = frags ? frags[frags.length - 1]! : null;
+    const out: { lead?: MeasureUnit; trail?: MeasureUnit } = {};
+    if (lead && (!first || (first.fixedWidth === undefined && first.text.startsWith(lead)))) {
+      out.lead = { text: lead, profile: first ? first.profile : token.profile };
+    }
+    if (trail && (!last || (last.fixedWidth === undefined && last.text.endsWith(trail)))) {
+      out.trail = { text: trail, profile: last ? last.profile : token.profile };
+    }
+    return out;
+  }
+
   const plans = tokens.map((token) => {
     let cands = candidateCache.get(token.raw);
     if (!cands) {
@@ -320,7 +390,10 @@ export function prepareStyledTokens(
     request(base);
     tatweel.forEach(request);
     feature.forEach((list) => list.forEach(request));
-    return { cands, base, tatweel, feature };
+    const hang = hanging ? hangUnits(token) : null;
+    if (hang?.lead) request([hang.lead]);
+    if (hang?.trail) request([hang.trail]);
+    return { cands, base, tatweel, feature, hang };
   });
 
   const widthsBySig = new Map<string, Map<string, number>>();
@@ -391,7 +464,10 @@ export function prepareStyledTokens(
         stretchOptions.push({
           deltaWidth,
           penalty: cand.tier
-            ? tatweelWidthPenalty(cand.tier, deltaWidth / (REFERENCE_TATWEEL_EM * emPx))
+            ? (expansive ? expansiveTatweelPenalty : tatweelWidthPenalty)(
+                cand.tier,
+                deltaWidth / (REFERENCE_TATWEEL_EM * emPx)
+              )
             : cand.penalty,
           quotaGroup: cand.quotaGroup,
           renderVisual: cand.renderVisual,
@@ -434,6 +510,8 @@ export function prepareStyledTokens(
         baseWidth,
         options: stretchOptions,
       };
+      if (plan.hang?.lead) pw.hangStart = widthOf([plan.hang.lead]);
+      if (plan.hang?.trail) pw.hangEnd = widthOf([plan.hang.trail]);
       preparedCache.set(key, pw);
     }
     // The cached word is shared between occurrences; the break flag is per occurrence

@@ -94,6 +94,41 @@ describe('multi-fragment words', () => {
     expect(regularStrings).toContain('‍كتاب');
   });
 
+  it('adds no ZWJ where the letters do not join across the boundary', () => {
+    // قريش before a [36] footnote keeps its final form; و never joins the next letter
+    const m = makeMeasurer();
+    const regular = profile('regular');
+    const bold = profile('bold');
+    prepareStyledTokens(
+      [
+        {
+          raw: 'قريش[36]',
+          profile: regular,
+          fragments: [
+            { text: 'قريش', profile: regular },
+            { text: '[36]', profile: bold },
+          ],
+        },
+        {
+          raw: 'وكتاب',
+          profile: bold,
+          fragments: [
+            { text: 'و', profile: bold },
+            { text: 'كتاب', profile: regular },
+          ],
+        },
+      ],
+      regular,
+      m
+    );
+    const all = m.calls.flatMap(([, strings]) => strings);
+    expect(all).toContain('قريش');
+    expect(all).toContain('[36]');
+    expect(all).toContain('و');
+    expect(all).toContain('كتاب');
+    expect(all.some((s) => s.includes('‍'))).toBe(false);
+  });
+
   it('adds atomic fragment widths as fixed advances', () => {
     const m = makeMeasurer();
     const regular = profile('regular');

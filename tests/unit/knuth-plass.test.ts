@@ -175,3 +175,38 @@ describe('knuth-plass solver', () => {
     }
   });
 });
+
+describe('layout quality', () => {
+  const sample = Array.from({ length: 3 }, () => SAMPLE_40_WORDS).join(' ');
+
+  const stats = (lines: ReturnType<typeof layoutParagraph>) => {
+    const body = lines.filter((l) => !l.isLastLine);
+    const stretched = body.flatMap((l) => l.selectedOptions.filter((o) => o !== null));
+    return {
+      lines: lines.length,
+      added: body.reduce((a, l) => a + l.selectedOptions.reduce((s, o) => s + (o?.deltaWidth ?? 0), 0), 0),
+      perWord: stretched.reduce((a, o) => a + o!.deltaWidth, 0) / Math.max(1, stretched.length),
+      minRatio: Math.min(...body.map((l) => l.spaceRatio)),
+    };
+  };
+
+  it('expansive style uses more and longer kashidas, never squeezing spaces', () => {
+    for (const width of [220, 320, 480]) {
+      const minimal = layoutParagraph(prepareParagraph(sample, dummyProfile, deterministicMeasurer), width);
+      const expansiveOpts = { stretchStyle: 'expansive' as const };
+      const expansive = layoutParagraph(
+        prepareParagraph(sample, dummyProfile, deterministicMeasurer, expansiveOpts),
+        width,
+        expansiveOpts
+      );
+      const m = stats(minimal);
+      const e = stats(expansive);
+      expect(e.added, `width ${width}`).toBeGreaterThan(m.added);
+      expect(e.perWord, `width ${width}`).toBeGreaterThan(m.perWord);
+      expect(e.minRatio).toBeGreaterThanOrEqual(1);
+      for (const line of expansive.slice(0, -1)) {
+        expect(line.stretchedLineWidth).toBeLessThanOrEqual(width - 0.5);
+      }
+    }
+  });
+});

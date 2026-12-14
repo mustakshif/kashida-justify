@@ -73,6 +73,7 @@ const kashidaSlider = document.getElementById(
 ) as HTMLInputElement;
 const kashidaValue = document.getElementById('kashidaValue')!;
 const xrayToggle = document.getElementById('xrayToggle') as HTMLInputElement;
+const stretchSelect = document.getElementById('stretchSelect') as HTMLSelectElement;
 const alternateSelect = document.getElementById(
   'alternateSelect'
 ) as HTMLSelectElement;
@@ -330,14 +331,17 @@ function mountAll(): void {
   const alternateFeatures = alternateSelect.value
     ? alternateSelect.value.split(',')
     : undefined;
+  const stretchStyle = stretchSelect.value as 'minimal' | 'expansive';
   cDomCtrl = justify(cDomTarget, {
     mode: 'c-dom',
+    stretchStyle,
     maxKashidaWidth,
     alternateFeatures,
     onLayout: () => updateStats(),
   });
   singleDomCtrl = justify(singleDomTarget, {
     mode: 'single-dom',
+    stretchStyle,
     maxKashidaWidth,
     alternateFeatures,
     onLayout: () => updateStats(),
@@ -410,6 +414,11 @@ customFeatureInput.addEventListener('input', () => {
 });
 
 kashidaSlider.addEventListener('input', mountAll);
+// Each style has its own per-word default; start the slider there
+stretchSelect.addEventListener('change', () => {
+  kashidaSlider.value = stretchSelect.value === 'expansive' ? '2' : '1.25';
+  mountAll();
+});
 
 xrayToggle.addEventListener('change', () => {
   document.body.setAttribute(
