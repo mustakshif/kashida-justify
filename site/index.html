@@ -4,7 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>kashida-justify — Optical Arabic justification for the web</title>
-  <link rel="icon" href="./logo.svg" type="image/svg+xml">
+  <!-- The kaf is knocked out of the disc; the jade follows the colour scheme -->
+  <link rel="icon" href="./favicon-light.svg" type="image/svg+xml" media="(prefers-color-scheme: light)">
+  <link rel="icon" href="./favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
   <meta name="description" content="DOM-clean, Knuth–Plass Arabic Kashida justification for the web." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -24,7 +26,7 @@
 <body>
   <header class="bar">
     <a class="bar-name" href="./">kashida-justify</a>
-    <a class="bar-mark" href="./" aria-label="kashida-justify home"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><circle cx="500" cy="500" r="500" fill="currentColor"/><path style="fill:var(--logo-ink, #faf8f4)" d="M23.6 651.9L734 651.9L734 638.3Q734 596.1 711 576.3Q688.1 556.4 639.7 556.4L292.5 556.4L292.5 407L588.3 266.9L588.3 344.4L321.1 471.5L321.1 475.2L639.7 475.2Q717.9 475.2 754.1 514.3Q790.4 553.3 790.4 636.4L790.4 657.5L740.2 733.1L57.7 733.1A500 500 0 0 1 23.6 651.9Z"/></svg></a>
+    <a class="bar-mark" href="./" aria-label="kashida-justify home"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><mask id="bar-mark-kaf"><circle cx="500" cy="500" r="500" fill="#fff"/><path fill="#000" d="M-10 651.9L734 651.9L734 638.3Q734 596.1 711 576.3Q688.1 556.4 639.7 556.4L292.5 556.4L292.5 407L588.3 266.9L588.3 344.4L321.1 471.5L321.1 475.2L639.7 475.2Q717.9 475.2 754.1 514.3Q790.4 553.3 790.4 636.4L790.4 657.5L740.2 733.1L-10 733.1Z"/></mask><circle cx="500" cy="500" r="500" fill="currentColor" mask="url(#bar-mark-kaf)"/></svg></a>
     <nav class="bar-links">
       <code class="bar-npm">npm i kashida-justify</code>
       <a href="https://github.com/mustakshif/kashida-justify">GitHub</a>

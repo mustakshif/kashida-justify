@@ -205,6 +205,99 @@ function countWordSeparators(line: LineLayout): number {
   return line.words.length - 1 + nbsp;
 }
 
+const EARLY_BREAK_ATTR = 'data-kashida-early-break';
+
+/**
+ * Lines whose next word would still fit (rare DP-chosen early breaks), as the browser would
+ * see them in the widened layer: the pads of this line and the next word's start pad stay in
+ * place (each edge's hang + pad = box). The next word's own end pad is left out: WebKit
+ * ignores a word's trailing margin when testing whether the word fits.
+ */
+export function earlyBreakLines(
+  lines: LineLayout[],
+  spaceWidth: number,
+  targetWidth: number,
+  box: HangBox
+): boolean[] {
+  return lines.map((line, m) => {
+    if (line.isLastLine || m === lines.length - 1) return false;
+    const nextLine = lines[m + 1]!;
+    const nextWord = nextLine.words[0];
+    if (!nextWord) return false;
+    const nextOpt = nextLine.selectedOptions[0] ?? null;
+    const nextWordTotalW =
+      nextWord.baseWidth +
+      (nextOpt ? nextOpt.deltaWidth : 0) +
+      (box.start > 0 ? box.start - (nextLine.hangStart ?? 0) : 0);
+    return (
+      line.stretchedLineWidth +
+        (line.words[line.words.length - 1]?.spaceAfter ?? spaceWidth) +
+        nextWordTotalW <=
+      targetWidth + 1
+    );
+  });
+}
+
+/** Pads an early-break line to the target width so the browser wraps where the solver did. */
+function padEarlyBreak(
+  span: HTMLElement,
+  line: LineLayout,
+  targetWidth: number,
+  hostWordSpacing: number
+): void {
+  const residual = Math.max(0, targetWidth - 0.6 - line.stretchedLineWidth);
+  const separators = countWordSeparators(line);
+  if (separators > 0) {
+    span.style.wordSpacing = `${(hostWordSpacing + residual / separators).toFixed(2)}px`;
+  } else {
+    span.style.marginInlineEnd = `${residual.toFixed(2)}px`;
+  }
+}
+
+/**
+ * Whether two layouts of the same prepared words render the same DOM, apart from the padding
+ * of early-break lines (which follows the width): the same words on every line, the very
+ * same stretch options, the same hangs. A new `prepare()` makes new options, so fonts and
+ * option changes never compare equal.
+ */
+export function sameRendering(a: LineLayout[], b: LineLayout[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let m = 0; m < a.length; m++) {
+    const x = a[m]!;
+    const y = b[m]!;
+    if (
+      x.words.length !== y.words.length ||
+      x.isLastLine !== y.isLastLine ||
+      (x.hangStart ?? 0) !== (y.hangStart ?? 0) ||
+      (x.hangEnd ?? 0) !== (y.hangEnd ?? 0)
+    ) {
+      return false;
+    }
+    for (let i = 0; i < x.words.length; i++) {
+      if (x.words[i] !== y.words[i] || x.selectedOptions[i] !== y.selectedOptions[i]) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Re-pads the early-break lines of a layer rendered by `renderLines` from the same lines,
+ * for a new width: the only part of the DOM that depends on the width itself.
+ */
+export function repadEarlyBreaks(
+  layer: ParentNode,
+  lines: LineLayout[],
+  earlyBreaks: boolean[],
+  targetWidth: number,
+  hostWordSpacing: number
+): void {
+  const spans = layer.querySelectorAll<HTMLElement>(`[${EARLY_BREAK_ATTR}]`);
+  let k = 0;
+  lines.forEach((line, m) => {
+    if (earlyBreaks[m] && spans[k]) padEarlyBreak(spans[k++]!, line, targetWidth, hostWordSpacing);
+  });
+}
+
 /**
  * Renders laid-out lines of one layer into `target` as a single soft-wrapping inline flow.
  * Lines whose next word would still fit (rare DP-chosen early breaks) are wrapped in an
@@ -230,6 +323,7 @@ export function renderLines(
   let tokenOffset = 0;
   let atParagraphStart = true;
   let prevEndedWithBreak = false;
+  const earlyBreaks = earlyBreakLines(lines, spaceWidth, targetWidth, box);
 
   function flush(): void {
     if (pending.length === 0) return;
@@ -240,30 +334,7 @@ export function renderLines(
   for (let m = 0; m < lines.length; m++) {
     const line = lines[m]!;
 
-    let isEarlyBreak = false;
-    if (!line.isLastLine && m < lines.length - 1) {
-      const nextLine = lines[m + 1]!;
-      const nextWord = nextLine.words[0];
-      if (nextWord) {
-        const nextOpt = nextLine.selectedOptions[0] ?? null;
-        // As the browser would see it on this line, in the widened layer: the pads of this
-        // line and the next word's start pad stay in place (each edge's hang + pad = box).
-        // The next word's own end pad is left out: WebKit ignores a word's trailing margin
-        // when testing whether the word fits.
-        const nextWordTotalW =
-          nextWord.baseWidth +
-          (nextOpt ? nextOpt.deltaWidth : 0) +
-          (box.start > 0 ? box.start - (nextLine.hangStart ?? 0) : 0);
-        if (
-          line.stretchedLineWidth +
-            (line.words[line.words.length - 1]?.spaceAfter ?? spaceWidth) +
-            nextWordTotalW <=
-          targetWidth + 1
-        ) {
-          isEarlyBreak = true;
-        }
-      }
-    }
+    const isEarlyBreak = earlyBreaks[m]!;
 
     const lineItems: RenderableItem[] = [];
     for (let i = 0; i < line.words.length; i++) {
@@ -301,14 +372,9 @@ export function renderLines(
         target.appendChild(document.createTextNode(' '));
         first.spaceBefore = false;
       }
-      const residual = Math.max(0, targetWidth - 0.6 - line.stretchedLineWidth);
-      const separators = countWordSeparators(line);
       const span = document.createElement('span');
-      if (separators > 0) {
-        span.style.wordSpacing = `${(hostWordSpacing + residual / separators).toFixed(2)}px`;
-      } else {
-        span.style.marginInlineEnd = `${residual.toFixed(2)}px`;
-      }
+      span.setAttribute(EARLY_BREAK_ATTR, '');
+      padEarlyBreak(span, line, targetWidth, hostWordSpacing);
       appendMergedInlineItems(span, lineItems, appendOpts);
       target.appendChild(span);
     } else {

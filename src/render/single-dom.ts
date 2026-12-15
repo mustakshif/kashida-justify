@@ -1,6 +1,6 @@
 import type { LineLayout } from '../types';
 import type { TokenMetadata } from './inline-tree';
-import { hangBox, renderLines } from './lines';
+import { earlyBreakLines, hangBox, renderLines, repadEarlyBreaks } from './lines';
 
 export interface SingleDomRenderer {
   render(
@@ -10,6 +10,8 @@ export interface SingleDomRenderer {
     tokens: TokenMetadata[],
     hostWordSpacing: number
   ): void;
+  /** See `CDomRenderer.repad`. */
+  repad(lines: LineLayout[], spaceWidth: number, targetWidth: number, hostWordSpacing: number): void;
   destroy(): void;
 }
 
@@ -83,6 +85,16 @@ export function createSingleDomRenderer(
     }
   }
 
+  function repad(
+    lines: LineLayout[],
+    spaceWidth: number,
+    targetWidth: number,
+    hostWordSpacing: number
+  ): void {
+    const early = earlyBreakLines(lines, spaceWidth, targetWidth, hangBox(lines));
+    repadEarlyBreaks(hostEl, lines, early, targetWidth, hostWordSpacing);
+  }
+
   function destroy(): void {
     hostEl.removeEventListener('copy', onCopy);
     hostEl.removeEventListener('dragstart', onDragStart);
@@ -93,5 +105,5 @@ export function createSingleDomRenderer(
     hostEl.innerHTML = originalHTML;
   }
 
-  return { render, destroy };
+  return { render, repad, destroy };
 }

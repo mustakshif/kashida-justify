@@ -28,6 +28,7 @@ import {
   unobserveResize,
   type LayoutJob,
 } from './scheduler';
+import { earlyBreakLines, hangBox, sameRendering } from './lines';
 import { createSingleDomRenderer } from './single-dom';
 
 let sharedMeasurer: TextMeasurer | null = null;
@@ -156,7 +157,12 @@ interface Renderer {
     hostWordSpacing: number,
     deferInteractive?: boolean
   ): void;
+  repad(lines: LineLayout[], spaceWidth: number, targetWidth: number, hostWordSpacing: number): void;
   destroy(): void;
+}
+
+function sameArray<T>(a: readonly T[], b: readonly T[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
 function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undefined): Paragraph {
@@ -173,6 +179,12 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
   let prepared: PreparedParagraph | null = null;
   let renderer: Renderer | null = null;
   let lastLines: LineLayout[] = [];
+  // What the DOM was last built from, so a resize that keeps the layout skips the rebuild
+  let renderedFrom: {
+    prepared: PreparedParagraph;
+    hostWordSpacing: number;
+    earlyBreaks: boolean[];
+  } | null = null;
   let lastWidth = -1;
   let targetWidth = -1;
   let hostWordSpacing = 0;
@@ -270,17 +282,33 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
     if (targetWidth <= 0) return;
     lastWidth = targetWidth;
     stale = false;
-    lastLines = layoutParagraph(prepared, targetWidth, options, hangRoom);
-    const deferInteractive = hadRenderer && pendingResize && !pendingFull;
+    const lines = layoutParagraph(prepared, targetWidth, options, hangRoom);
+    const resizeOnly = hadRenderer && pendingResize && !pendingFull;
     pendingResize = pendingFull = false;
-    renderer.render(
-      lastLines,
-      prepared.spaceWidth,
-      targetWidth,
-      tokens,
-      hostWordSpacing,
-      deferInteractive
-    );
+    const earlyBreaks = earlyBreakLines(lines, prepared.spaceWidth, targetWidth, hangBox(lines));
+    if (
+      resizeOnly &&
+      renderedFrom !== null &&
+      renderedFrom.prepared === prepared &&
+      renderedFrom.hostWordSpacing === hostWordSpacing &&
+      sameArray(renderedFrom.earlyBreaks, earlyBreaks) &&
+      sameRendering(lastLines, lines)
+    ) {
+      // Same words, stretch choices and hangs on every line: the browser's own justification
+      // absorbs the new width, and only the early-break lines' padding depends on it
+      renderer.repad(lines, prepared.spaceWidth, targetWidth, hostWordSpacing);
+    } else {
+      renderer.render(
+        lines,
+        prepared.spaceWidth,
+        targetWidth,
+        tokens,
+        hostWordSpacing,
+        resizeOnly
+      );
+      renderedFrom = { prepared, hostWordSpacing, earlyBreaks };
+    }
+    lastLines = lines;
     options?.onLayout?.(lastLines);
   }
 

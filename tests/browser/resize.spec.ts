@@ -127,3 +127,72 @@ test('during a resize the interactive layer waits for the width to settle, unles
   expect(r.pressed).toBe(true);
   expect(r.explicit).toBe(true);
 });
+
+test('a resize that keeps the layout leaves the DOM in place', async ({ page }) => {
+  await page.goto('/');
+  const r = await page.evaluate(
+    async ({ observerPath, linesPath, sample }) => {
+      const { justify } = await import(observerPath);
+      const { sameRendering } = await import(linesPath);
+      const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
+      const frames = () =>
+        new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(res, 20))));
+      const p = document.createElement('p');
+      p.dir = 'rtl';
+      p.style.cssText = 'width:360px;font:20px/1.9 serif';
+      p.textContent = sample;
+      document.body.prepend(p);
+      const ctrl = justify(p, { lazy: false });
+      await frames();
+      const visual = p.querySelector('[data-kashida-visual]') as HTMLElement;
+      const interactive = p.querySelector('[data-kashida-interactive]') as HTMLElement;
+      let kept = 0;
+      let rebuilt = 0;
+      let wrong = 0;
+      for (let w = 359; w >= 320; w--) {
+        const before = ctrl.getLastLayout();
+        const visualNode = visual.firstChild;
+        const interactiveNode = interactive.firstChild;
+        p.style.width = `${w}px`;
+        await frames();
+        // Let a waiting interactive layer render, so each step starts from both layers built
+        await wait(170);
+        const same = sameRendering(before, ctrl.getLastLayout());
+        const untouched = visual.firstChild === visualNode && interactive.firstChild === interactiveNode;
+        if (same && untouched) kept++;
+        else if (!same && !untouched) rebuilt++;
+        else wrong++;
+      }
+      // The kept DOM still breaks where the solver does
+      const counts: number[] = [];
+      let lastMid: number | null = null;
+      const walker = document.createTreeWalker(visual, NodeFilter.SHOW_TEXT);
+      for (let n; (n = walker.nextNode() as Text | null); ) {
+        for (const m of n.data.matchAll(/[^ ]+/g)) {
+          const range = document.createRange();
+          range.setStart(n, m.index!);
+          range.setEnd(n, m.index! + m[0].length);
+          const rect = range.getBoundingClientRect();
+          const mid = rect.top + rect.height / 2;
+          if (lastMid === null || Math.abs(mid - lastMid) > 12) counts.push(0);
+          counts[counts.length - 1]!++;
+          lastMid = mid;
+        }
+      }
+      const breaksMatch =
+        counts.join(',') === ctrl.getLastLayout().map((l: any) => l.words.length).join(',');
+      ctrl.destroy();
+      p.remove();
+      return { kept, rebuilt, wrong, breaksMatch };
+    },
+    {
+      observerPath: `/@fs${process.cwd()}/src/render/observer.ts`,
+      linesPath: `/@fs${process.cwd()}/src/render/lines.ts`,
+      sample: SAMPLE,
+    }
+  );
+  expect(r.wrong).toBe(0);
+  expect(r.kept).toBeGreaterThan(0);
+  expect(r.rebuilt).toBeGreaterThan(0);
+  expect(r.breaksMatch).toBe(true);
+});

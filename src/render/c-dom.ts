@@ -1,6 +1,6 @@
 import type { LineLayout } from '../types';
 import type { TokenMetadata } from './inline-tree';
-import { hangBox, renderLines } from './lines';
+import { earlyBreakLines, hangBox, renderLines, repadEarlyBreaks } from './lines';
 
 export interface CDomRenderer {
   render(
@@ -12,6 +12,11 @@ export interface CDomRenderer {
     /** Render the visual layer now and the interactive layer once the width settles */
     deferInteractive?: boolean
   ): void;
+  /**
+   * Updates the DOM for `lines` that render like the current ones (see `sameRendering`) at a
+   * new width: only the padding of early-break lines changes.
+   */
+  repad(lines: LineLayout[], spaceWidth: number, targetWidth: number, hostWordSpacing: number): void;
   destroy(): void;
 }
 
@@ -121,16 +126,48 @@ export function createCDomRenderer(
   rootSpan.appendChild(interactiveEl);
   hostEl.replaceChildren(rootSpan);
 
+  interface InteractiveRender {
+    lines: LineLayout[];
+    spaceWidth: number;
+    targetWidth: number;
+    tokens: TokenMetadata[];
+    hostWordSpacing: number;
+  }
   /** The interactive layer's render, waiting for the width to settle (null: up to date). */
-  let pendingInteractive: (() => void) | null = null;
+  let pendingInteractive: InteractiveRender | null = null;
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
 
   function flushInteractive(): void {
     if (settleTimer !== null) clearTimeout(settleTimer);
     settleTimer = null;
-    const run = pendingInteractive;
+    const job = pendingInteractive;
     pendingInteractive = null;
-    run?.();
+    if (!job) return;
+    const box = hangBox(job.lines);
+    interactiveEl.style.insetInlineStart = `${(-box.start).toFixed(2)}px`;
+    interactiveEl.style.insetInlineEnd = `${(-box.end).toFixed(2)}px`;
+    interactiveEl.style.overflow = '';
+    const interactiveFrag = document.createDocumentFragment();
+    renderLines(interactiveFrag, job.lines, job.spaceWidth, job.targetWidth, job.tokens, {
+      kind: 'interactive',
+      disablePointerEvents: false,
+      keepIds: true,
+    }, job.hostWordSpacing, box);
+    interactiveEl.replaceChildren(interactiveFrag);
+  }
+
+  /** Renders the interactive layer now, or once the width has settled. */
+  function scheduleInteractive(job: InteractiveRender, defer: boolean): void {
+    pendingInteractive = job;
+    if (!defer) {
+      flushInteractive();
+      return;
+    }
+    // The old lines rewrap at the new width and may run past the paragraph: keep them inside
+    // so they never add scrollable overflow while they wait
+    interactiveEl.style.overflow = 'clip';
+    if (settleTimer !== null) clearTimeout(settleTimer);
+    settleTimer = setTimeout(flushInteractive, INTERACTIVE_SETTLE_MS);
   }
 
   for (const type of FLUSH_EVENTS) hostEl.addEventListener(type, flushInteractive, true);
@@ -156,28 +193,23 @@ export function createCDomRenderer(
       bidiMarks: true,
     }, hostWordSpacing, box);
     visualEl.replaceChildren(visualFrag);
+    scheduleInteractive({ lines, spaceWidth, targetWidth, tokens, hostWordSpacing }, deferInteractive);
+  }
 
-    pendingInteractive = () => {
-      interactiveEl.style.insetInlineStart = `${(-box.start).toFixed(2)}px`;
-      interactiveEl.style.insetInlineEnd = `${(-box.end).toFixed(2)}px`;
-      interactiveEl.style.overflow = '';
-      const interactiveFrag = document.createDocumentFragment();
-      renderLines(interactiveFrag, lines, spaceWidth, targetWidth, tokens, {
-        kind: 'interactive',
-        disablePointerEvents: false,
-        keepIds: true,
-      }, hostWordSpacing, box);
-      interactiveEl.replaceChildren(interactiveFrag);
-    };
-    if (!deferInteractive) {
-      flushInteractive();
-      return;
+  function repad(
+    lines: LineLayout[],
+    spaceWidth: number,
+    targetWidth: number,
+    hostWordSpacing: number
+  ): void {
+    const early = earlyBreakLines(lines, spaceWidth, targetWidth, hangBox(lines));
+    repadEarlyBreaks(visualEl, lines, early, targetWidth, hostWordSpacing);
+    if (pendingInteractive) {
+      // Still waiting: render it later at this width, and keep waiting for the width to settle
+      scheduleInteractive({ ...pendingInteractive, lines, targetWidth, hostWordSpacing }, true);
+    } else {
+      repadEarlyBreaks(interactiveEl, lines, early, targetWidth, hostWordSpacing);
     }
-    // The old lines rewrap at the new width and may run past the paragraph: keep them inside
-    // so they never add scrollable overflow while they wait
-    interactiveEl.style.overflow = 'clip';
-    if (settleTimer !== null) clearTimeout(settleTimer);
-    settleTimer = setTimeout(flushInteractive, INTERACTIVE_SETTLE_MS);
   }
 
   function destroy(): void {
@@ -188,5 +220,5 @@ export function createCDomRenderer(
     hostEl.innerHTML = originalHTML;
   }
 
-  return { render, destroy };
+  return { render, repad, destroy };
 }

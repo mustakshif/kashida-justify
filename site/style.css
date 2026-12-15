@@ -90,7 +90,7 @@ a { color: inherit; }
 .bar-mark {
   position: absolute; left: 50%; top: calc(16px + env(safe-area-inset-top, 0px));
   width: 52px; height: 52px; transform: translateX(-50%);
-  color: var(--jade); --logo-ink: var(--paper); border-radius: 50%;
+  color: var(--jade); border-radius: 50%; /* the kaf is knocked out: the page shows through */
   z-index: 2; /* over the hairline */
 }
 .bar-mark svg { display: block; width: 100%; height: 100%; }
