@@ -331,6 +331,13 @@ body { position: relative; }
 .kw[data-mode='justify'][aria-checked='true'] { --kw: var(--rubric); }
 .kw[data-pairing][aria-checked='true'] { --kw: var(--ink); }
 .kw:disabled { color: var(--note); background: none; text-decoration: none; cursor: not-allowed; }
+/* Keywords with a shortcut: the initial keeps a solid underline, the rest the dotted one */
+.kw:has(.kw-key) { text-decoration: none; }
+.kw-key { text-decoration: underline solid 1px currentColor; text-underline-offset: 0.22em; }
+.kw-rest { text-decoration: underline dotted 1px var(--hair); text-underline-offset: 0.22em; }
+.kw:hover .kw-rest { text-decoration-style: solid; }
+.kw[aria-checked='true'] .kw-rest,
+.kw:disabled :is(.kw-key, .kw-rest) { text-decoration: none; }
 /* Note 04 and the hanging sentence of 02 describe what only kashida-justify does: struck
    through under plain CSS */
 .native .note[data-kashida-only] > span:last-child,

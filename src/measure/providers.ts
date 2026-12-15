@@ -1,7 +1,7 @@
 import { COMBINING_MARK_RE, DUAL_JOIN, RIGHT_JOIN, hasArabicLetter } from '../arabic/joining';
 import { BREAKABLE_SPACE_RE, distributeInsertions } from '../text/fragments';
 import { findBestKashidaSlot, injectTatweels } from '../arabic/naskh-rules';
-import { hangableRuns } from '../text/punctuation';
+import { edgeDirection, hangableRuns, type HangContext } from '../text/punctuation';
 import type {
   JustifyOptions,
   PreparedParagraph,
@@ -391,8 +391,11 @@ export function prepareStyledTokens(
    * style of the fragment holding it. A run split across fragments or touching an atomic
    * element does not hang.
    */
-  function hangUnits(token: StyledTokenInput): { lead?: MeasureUnit; trail?: MeasureUnit } {
-    const { lead, trail } = hangableRuns(token.raw);
+  function hangUnits(
+    token: StyledTokenInput,
+    context: HangContext
+  ): { lead?: MeasureUnit; trail?: MeasureUnit } {
+    const { lead, trail } = hangableRuns(token.raw, context);
     if (!lead && !trail) return {};
     const frags = token.fragments;
     const first = frags ? frags[0]! : null;
@@ -407,7 +410,23 @@ export function prepareStyledTokens(
     return out;
   }
 
-  const plans = tokens.map((token) => {
+  // What lies beyond each word for bidi: the nearest letter or number in the words around it.
+  // A forced break ends the search (no context there), as do the paragraph's edges.
+  const firstDir = tokens.map((t) => edgeDirection(t.raw, false));
+  const lastDir = tokens.map((t) => edgeDirection(t.raw, true));
+  const contexts: HangContext[] = tokens.map((_, i) => {
+    let after: 'ltr' | 'rtl' | null = null;
+    for (let j = i + 1; j < tokens.length && !tokens[j - 1]!.forcedBreakAfter; j++) {
+      if ((after = firstDir[j]!)) break;
+    }
+    let before: 'ltr' | 'rtl' | null = null;
+    for (let j = i - 1; j >= 0 && !tokens[j]!.forcedBreakAfter; j--) {
+      if ((before = lastDir[j]!)) break;
+    }
+    return { rtlBefore: before === 'rtl', rtlAfter: after === 'rtl' };
+  });
+
+  const plans = tokens.map((token, tokenIdx) => {
     let cands = candidateCache.get(token.raw);
     if (!cands) {
       cands = {
@@ -426,7 +445,7 @@ export function prepareStyledTokens(
     request(base);
     tatweel.forEach(request);
     feature.forEach((list) => list.forEach(request));
-    const hang = hanging ? hangUnits(token) : null;
+    const hang = hanging ? hangUnits(token, contexts[tokenIdx]!) : null;
     if (hang?.lead) request([hang.lead]);
     if (hang?.trail) request([hang.trail]);
     return { cands, base, tatweel, feature, hang };
@@ -465,13 +484,16 @@ export function prepareStyledTokens(
   const words: PreparedWord[] = [];
 
   tokens.forEach((token, tokenIdx) => {
-    const key = isMixed(token)
+    const baseKey = isMixed(token)
       ? token
           .fragments!.map(
             (f) => `${f.fixedWidth ?? ''}\u0001${f.profile.styleSignature}\u0001${f.text}`
           )
           .join('\u0002')
       : `${token.profile.styleSignature}\0${token.raw}`;
+    // The same word may hang in one place and not another (see hangableRuns)
+    const ctx = contexts[tokenIdx]!;
+    const key = `${baseKey}\u0003${ctx.rtlBefore ? 1 : 0}${ctx.rtlAfter ? 1 : 0}`;
     let pw = preparedCache.get(key);
     if (!pw) {
       const plan = plans[tokenIdx]!;

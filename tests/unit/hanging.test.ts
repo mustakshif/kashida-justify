@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { layoutParagraph } from '../../src/layout/knuth-plass';
 import type { PreparedParagraph, PreparedWord } from '../../src/types';
-import { hangableRuns } from '../../src/text/punctuation';
+import { edgeDirection, hangableRuns } from '../../src/text/punctuation';
+import { prepareStyledTokens } from '../../src/measure/providers';
+import type { StyleProfile, TextMeasurer } from '../../src/measure/measurer';
 
 describe('hangable punctuation', () => {
   it('finds line-edge stops, commas and quotes', () => {
@@ -22,6 +24,43 @@ describe('hangable punctuation', () => {
     expect(hangableRuns('...')).toEqual({ lead: '', trail: '' });
     expect(hangableRuns('Inc.')).toEqual({ lead: '', trail: '' });
     expect(hangableRuns('(Google')).toEqual({ lead: '', trail: '' });
+  });
+});
+
+describe('punctuation against a Latin letter', () => {
+  it('hangs when the text beyond it is RTL, so bidi leaves it at the line edge', () => {
+    expect(hangableRuns('HarfBuzz،', { rtlAfter: true })).toEqual({ lead: '', trail: '،' });
+    expect(hangableRuns('(1.25em).', { rtlAfter: true })).toEqual({ lead: '(', trail: '.' });
+    expect(hangableRuns('(Google', { rtlBefore: true })).toEqual({ lead: '(', trail: '' });
+  });
+
+  it('stays inside when LTR text lies on both sides of it', () => {
+    expect(hangableRuns('HarfBuzz،', { rtlAfter: false })).toEqual({ lead: '', trail: '' });
+    expect(hangableRuns('(Google', { rtlBefore: false })).toEqual({ lead: '', trail: '' });
+  });
+
+  it('reads digits as RTL and skips punctuation when looking beyond a word', () => {
+    expect(edgeDirection('«الكشيدة', false)).toBe('rtl');
+    expect(edgeDirection('(2025).', true)).toBe('rtl');
+    expect(edgeDirection('«OpenType»', false)).toBe('ltr');
+    expect(edgeDirection('...', false)).toBeNull();
+  });
+
+  it('takes the context from the neighbouring words, never across a forced break', () => {
+    const profile = { font: '16px serif', fontSize: '16px', styleSignature: 'u', needsDomSandbox: false } as StyleProfile;
+    const measurer: TextMeasurer = {
+      measureBatch: (strings) => new Map(strings.map((t) => [t, t.length * 6])),
+      measureSpaceWidth: () => 4,
+    };
+    const prep = (raws: string[], breakAfter = -1) =>
+      prepareStyledTokens(
+        raws.map((raw, i) => ({ raw, profile, forcedBreakAfter: i === breakAfter })),
+        profile,
+        measurer
+      ).words.map((w) => w.hangEnd ?? 0);
+    expect(prep(['محرك', 'HarfBuzz،', 'ومع'])[1]).toBeGreaterThan(0);
+    expect(prep(['محرك', 'HarfBuzz،', 'OpenType'])[1]).toBe(0);
+    expect(prep(['محرك', 'HarfBuzz،', 'ومع'], 1)[1]).toBe(0);
   });
 });
 

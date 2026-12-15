@@ -297,7 +297,9 @@ for (const btn of modeBtns) {
     // Native unmounts the library in place; the controls that only act on it rest meanwhile
     for (const b of [xrayBtn, hangingBtn]) {
       b.disabled = state.native;
-      b.title = state.native ? 'Acts on kashida-justify: choose compact or expansive' : '';
+      b.title = state.native
+        ? 'Acts on kashida-justify: choose compact or expansive'
+        : (b.dataset.title ?? '');
     }
     root.classList.toggle('xray', state.xray && !state.native);
     if (state.native) {
@@ -309,20 +311,37 @@ for (const btn of modeBtns) {
   });
 }
 
-// Shortcuts: the initial of each mode (J, R, C, E)
-const MODE_KEYS: Record<string, string> = { j: 'justify', r: 'start', c: 'compact', e: 'expansive' };
-for (const btn of modeBtns) {
-  const key = Object.keys(MODE_KEYS).find((k) => MODE_KEYS[k] === btn.dataset.mode)!;
+// Shortcuts: each keyword's initial, underlined solid (J, R, C, E for the modes, X for X-Ray)
+const SHORTCUTS = new Map<string, HTMLButtonElement>(
+  (
+    [
+      ['j', '[data-mode="justify"]'],
+      ['r', '[data-mode="start"]'],
+      ['c', '[data-mode="compact"]'],
+      ['e', '[data-mode="expansive"]'],
+      ['x', '#xray'],
+    ] as const
+  ).map(([key, sel]) => [key, document.querySelector<HTMLButtonElement>(sel)!])
+);
+for (const [key, btn] of SHORTCUTS) {
   btn.setAttribute('aria-keyshortcuts', key.toUpperCase());
-  btn.title = `${btn.title} · ${key.toUpperCase()}`;
+  btn.dataset.title = `${btn.title ? `${btn.title} · ` : ''}Shortcut: ${key.toUpperCase()}`;
+  btn.title = btn.dataset.title;
+  const word = btn.textContent ?? '';
+  const first = document.createElement('span');
+  first.className = 'kw-key';
+  first.textContent = word.slice(0, 1);
+  const rest = document.createElement('span');
+  rest.className = 'kw-rest';
+  rest.textContent = word.slice(1);
+  btn.replaceChildren(first, rest);
 }
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
   const t = e.target as HTMLElement;
   if (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
-  const mode = MODE_KEYS[e.key.toLowerCase()];
-  if (!mode) return;
-  document.querySelector<HTMLButtonElement>(`[data-mode="${mode}"]`)?.click();
+  // A disabled button ignores click(), so X does nothing under plain CSS, like the word
+  SHORTCUTS.get(e.key.toLowerCase())?.click();
 });
 
 /* ── Hanging punctuation and X-Ray ─────────────────────── */
