@@ -331,7 +331,7 @@ function mountAll(): void {
   const alternateFeatures = alternateSelect.value
     ? alternateSelect.value.split(',')
     : undefined;
-  const stretchStyle = stretchSelect.value as 'minimal' | 'expansive';
+  const stretchStyle = stretchSelect.value as 'compact' | 'expansive';
   cDomCtrl = justify(cDomTarget, {
     mode: 'c-dom',
     stretchStyle,

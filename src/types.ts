@@ -80,12 +80,12 @@ export interface JustifyOptions {
    */
   maxTatweelsPerWord?: number;
   /**
-   * 拉伸风格，默认 'minimal'：每行尽量多放词，kashida 只补齐塞满后剩下的少量空隙。
+   * 拉伸风格，默认 'compact'（紧凑）：每行尽量多放词，kashida 只补齐塞满后剩下的少量空隙。
    * 'expansive'（舒展）：每行有意少放一点词，给 kashida 留出约行宽 13% 的空间，段落里
    * kashida 更多、更长，接近传统书籍的舒展排法；代价是段落通常多出几行。单词拉伸上限
    * maxKashidaWidth 在此模式下默认为 2em。空格始终不压缩到自然宽度以下。
    */
-  stretchStyle?: 'minimal' | 'expansive';
+  stretchStyle?: 'compact' | 'expansive';
   /**
    * 标点悬挂，默认开启：两端对齐行末的句读（، . ؛ : 等）与闭引号、闭括号，以及行首的开引号、
    * 开括号，伸出版心边界，让文字的视觉边缘对齐；每行每侧至多悬挂一个标点（两个相连时只悬挂最外侧的那个）。可悬挂的距离以元素到最近的裁剪边界（overflow

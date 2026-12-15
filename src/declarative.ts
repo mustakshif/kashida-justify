@@ -19,7 +19,7 @@ export const DECLARATIVE_OPTION_NAMES = [
 
 /**
  * Justify options from markup attributes, shared by `data-kashida-*` and `<kashida-text>`:
- * `mode` (`c-dom` | `single-dom`), `stretch` (`minimal` | `expansive`), `max-width` (em), `max-tatweels`, `max-space-ratio`,
+ * `mode` (`c-dom` | `single-dom`), `stretch` (`compact` | `expansive`), `max-width` (em), `max-tatweels`, `max-space-ratio`,
  * `alternates` (comma- or space-separated OpenType tags), `max-alternates`,
  * `lazy` and `hanging` (`true` | `false`; an empty value counts as `true`). Invalid values are ignored.
  */
@@ -28,7 +28,7 @@ export function parseDeclarativeOptions(get: (name: string) => string | null): J
   const mode = get('mode');
   if (mode === 'c-dom' || mode === 'single-dom') opts.mode = mode;
   const stretch = get('stretch');
-  if (stretch === 'minimal' || stretch === 'expansive') opts.stretchStyle = stretch;
+  if (stretch === 'compact' || stretch === 'expansive') opts.stretchStyle = stretch;
   for (const [name, key] of NUMBER_OPTIONS) {
     const raw = get(name);
     if (raw === null || raw.trim() === '') continue;

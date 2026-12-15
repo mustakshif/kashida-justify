@@ -41,14 +41,13 @@
     <article class="body" id="body">
       <div class="rails">
         <span class="rail" data-edge="left" role="separator" aria-orientation="vertical" aria-label="Column width" tabindex="0"></span>
-        <span class="rail" data-edge="right" role="separator" aria-orientation="vertical" aria-label="Column width" tabindex="0"></span>
       </div>
 
       <section class="sec">
         <aside class="note">
           <span class="note-no">01</span>
           <b>Paragraph Rhythm</b>
-          <span><span class="nw">Lines are broken globally</span> <span class="nw">via Knuth–Plass.</span> <span class="nw">Switch to <i>Expansive</i> below</span> <span class="nw">to let lines breathe</span> <span class="nw">with longer, staggered</span> <span class="nw">calligraphic strokes.</span></span>
+          <span role="radiogroup" aria-label="Justification">Arabic on the web is usually set <span class="nw"><button type="button" class="kw" role="radio" aria-checked="false" data-mode="justify" title="CSS text-align: justify, widening spaces only">justify</button>&nbsp;or&nbsp;<button type="button" class="kw" role="radio" aria-checked="false" data-mode="start" title="CSS default: text-align: start (right in Arabic)">right</button>:</span> gaps between words, or a ragged edge. Kashida adds two measures truer to the script, <span class="nw"><button type="button" class="kw" role="radio" aria-checked="true" data-mode="compact" title="kashida-justify, compact stretch">compact</button>&nbsp;and&nbsp;<button type="button" class="kw" role="radio" aria-checked="false" data-mode="expansive" title="kashida-justify, expansive stretch">expansive</button>,</span> drawing letters out where a scribe would, each line weighed against the whole paragraph.</span>
         </aside>
         <p class="ar" lang="ar" dir="rtl">قامتِ الكتابةُ العربيةُ منذُ القِدَمِ على اتصالِ الحروفِ وجريانِها فوقَ السطرِ كأنّها نَفَسٌ واحدٌ لا ينقطع. وحينَ تُكرِهُ المتصفّحاتُ الحديثةُ النصوصَ على ضبطِ الهوامشِ بتوسيعِ الفراغاتِ وحدَها، تتفكّكُ الكتلةُ البصريةُ وتتخلّلُها فجواتٌ بيضاءُ غريبةٌ عن روحِ الخطّ العربيّ؛ أمّا الكشيدةُ فتُعيدُ للفقرةِ توازنَها الأصيلَ، إذ تمتصُّ الفائضَ في مواضعِ الوصلِ المألوفةِ بهدوءٍ وتناسُق.</p>
       </section>
@@ -57,7 +56,7 @@
         <aside class="note">
           <span class="note-no">02</span>
           <b>Optical Margins &amp; Alternates</b>
-          <span><span class="nw">Watch the faint</span> <span class="nw">margin hairlines</span> <span class="nw">as you resize:</span> <span class="nw">quotes and stops</span> <span class="nw">hang outside the measure</span> <span class="nw">so letterforms</span> <span class="nw">align optically,</span> <span class="nw">while calligraphic alternates</span> <span class="nw">grace line endings.</span></span>
+          <span><span data-kashida-only>With <span class="nw"><button type="button" class="kw" role="switch" aria-checked="true" id="hanging">hanging punctuation</button>,</span> quotes and stops slip just past the hairline so the letters themselves hold a straight edge.</span> <span role="radiogroup" aria-label="Type pairing">Line endings follow the face, from the restraint of <span class="nw"><button type="button" class="kw" role="radio" aria-checked="true" data-pairing="bulaq">Bulaq</button>,</span> <span class="nw"><button type="button" class="kw" role="radio" aria-checked="false" data-pairing="editorial">Editorial</button>,</span> <span class="nw">or&nbsp;<button type="button" class="kw" role="radio" aria-checked="false" data-pairing="geometric">Geometric</button></span> to the calligraphic alternates of <span class="nw"><button type="button" class="kw" role="radio" aria-checked="false" data-pairing="ruqah">Ruqʿah</button>.</span></span></span>
         </aside>
         <p class="ar" lang="ar" dir="rtl">«ليستْ حافّةُ السطرِ مجرّدَ حدٍّ هندسيٍّ أصمَّ، بل هي ميزانٌ تُقاسُ به راحةُ العين»، هكذا أدركَ الخطّاطونَ الأوائلُ وهم يضبطونَ أواخرَ السطورِ على الورق. فعلاماتُ الترقيمِ الخفيفةُ (من فاصلةٍ، أو نقطةٍ، أو قوسٍ) تنسحبُ برفقٍ خارجَ الإطارِ كي تصطفَّ الحروفُ نفسُها على خطٍّ بصريٍّ مستقيم، بينما تتكفّلُ البدائلُ الخطّيةُ في خواتيمِ الكلماتِ بلمِّ شملِ السطرِ دونَ تكلُّفٍ أو ازدحام.</p>
       </section>
@@ -66,16 +65,16 @@
         <aside class="note">
           <span class="note-no">03</span>
           <b>Bidi &amp; Rich Inline</b>
-          <span><span class="nw">Latin terms,</span> <span class="nw">monospace code,</span> <span class="nw">bold spans,</span> <span class="nw">and multi-word links</span> <span class="nw">are measured</span> <span class="nw">in their true cascade context</span> <span class="nw">and calibrated</span> <span class="nw">across engines.</span></span>
+          <span>Latin terms, code, bold spans, and links are each measured in their own cascade context, and the page still sets in an instant: this column is <span class="nw"><output class="live" id="liveWidth">460 px</output></span> wide, and every paragraph above was laid out in <span class="nw"><output class="live" id="liveMs">— ms</output>.</span></span>
         </aside>
         <p class="ar" lang="ar" dir="rtl">وفي بيئةِ الويبِ المعاصرةِ تتجاورُ العربيةُ يوميًّا مع مصطلحاتٍ تقنيّةٍ مثلَ خوارزميّةِ Knuth–Plass وجداولِ OpenType ومحرّكِ HarfBuzz، ومع رموزٍ كالمحرّفِ <code>U+0640</code> وأرقامِ القياسِ الدقيقةِ (1.25em). لذا يقيسُ المحرّكُ كلَّ عنصرٍ بأسلوبِهِ الفعليّ، سواءٌ أكانَ <strong>نصًّا عريضًا بارزًا</strong> أم <a href="#colophon">رابطًا متعدّدَ الكلماتِ</a>، ويُعايِرُ فروقَ الرسمِ بينَ المتصفّحاتِ كي يستقرَّ السطرُ في كلِّ عرض.</p>
       </section>
 
       <section class="sec">
-        <aside class="note">
+        <aside class="note" data-kashida-only>
           <span class="note-no">04</span>
           <b>DOM-Clean Selection</b>
-          <span><span class="nw">Highlight any</span> <span class="nw">stretched word above,</span> <span class="nw">press <kbd>⌘F</kbd>,</span> <span class="nw">or toggle <i>X-Ray</i>.</span> <span class="nw">What your eyes see</span> <span class="nw">is elongated calligraphy;</span> <span class="nw">what the DOM,</span> <span class="nw">clipboard, dictionary,</span> <span class="nw">and screen reader touch</span> <span class="nw">is untouched plain text.</span></span>
+          <span>Tatweel lives only in what you see. <span class="nw">Page&nbsp;search&nbsp;(<kbd>⌘F</kbd>),</span> selection, the clipboard, and screen readers all meet plain text; <span class="nw"><button type="button" class="kw" role="switch" aria-checked="false" id="xray">X-Ray</button></span> lays that layer over the calligraphy.</span>
         </aside>
         <p class="ar" lang="ar" dir="rtl">جَرِّبِ الآنَ أَنْ تُحَدِّدَ هَذِهِ الْكَلِمَاتِ الْمَمْدُودَةَ بِالْفَأْرَةِ، أَوْ تَبْحَثَ عَنْ كَلِمَةِ «الْمَمْدُودَةِ» وَ«تَشْكِيلِهَا» فِي الصَّفْحَةِ، أَوْ تَنْسَخَهَا إِلَى مُعْجَمِكَ؛ سَتَجِدُ النَّصَّ صَافِيًا خَالِيًا مِنْ أَيِّ مَطَّةٍ دَخِيلَةٍ، يَقْرَؤُهُ قَارِئُ الشَّاشَةِ بِإِيقَاعٍ طَبِيعِيٍّ مُتَّصِلٍ، بَيْنَمَا تَتَكَفَّلُ الطَّبَقَةُ الْمَرْئِيَّةُ السُّفْلِيَّةُ بِجَمَالِ الْمَنْظَرِ وَدِقَّةِ التَّشْكِيلِ.</p>
       </section>
@@ -97,21 +96,6 @@
     <div class="proof" id="proof" role="status" aria-live="polite" hidden>
       <span class="proof-text" id="proofText" lang="ar" dir="rtl"></span>
       <span class="proof-meta" id="proofMeta"></span>
-    </div>
-    <div class="capsule" role="toolbar" aria-label="Typesetting controls">
-      <label class="ctl">
-        <span class="ctl-k">Pairing</span>
-        <select id="pairing"></select>
-      </label>
-      <div class="ctl seg" role="radiogroup" aria-label="Justification">
-        <button type="button" role="radio" aria-checked="false" data-mode="start" title="CSS default: text-align: start (right in Arabic)">Right</button>
-        <button type="button" role="radio" aria-checked="false" data-mode="justify" title="CSS text-align: justify, widening spaces only">Justify</button>
-        <span class="seg-sep" aria-hidden="true"></span>
-        <button type="button" role="radio" aria-checked="true" data-mode="minimal" title="kashida-justify, minimal stretch">Minimal</button>
-        <button type="button" role="radio" aria-checked="false" data-mode="expansive" title="kashida-justify, expansive stretch">Expansive</button>
-      </div>
-      <button type="button" class="ctl toggle" role="switch" aria-checked="true" id="hanging"><i></i>Hanging</button>
-      <button type="button" class="ctl toggle" role="switch" aria-checked="false" id="xray"><i></i>X-Ray</button>
     </div>
   </div>
 

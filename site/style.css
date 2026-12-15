@@ -12,6 +12,7 @@
   --tint: #f2eee7;
   --rubric: #b83a2d; /* plain CSS alignment */
   --jade: #14734a; /* kashida-justify */
+  --xray-blend: multiply; /* X-Ray: overlaps darken on paper */
 
   --ar: 'Amiri', serif;
   --ar-size: 21px;
@@ -21,7 +22,14 @@
   --ui: 'IBM Plex Sans', system-ui, sans-serif;
 
   --measure: 460px;
-  --gutter: 48px;
+  --gutter: 56px;
+  --pad: 24px; /* side padding of the sheet */
+  --frame: 1080px; /* marginalia + measure */
+  --note-min: 220px;
+  --note-max: 300px;
+  /* One track list for the sections and the hairline, so they can never disagree. The
+     pair is centred as one block; the measure yields first when the window is too narrow. */
+  --tracks: minmax(var(--note-min), var(--note-max)) minmax(0, var(--measure));
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
@@ -34,6 +42,7 @@
     --tint: #1b1a17;
     --rubric: #f2846f;
     --jade: #3fb882;
+    --xray-blend: screen;
   }
 }
 :root[data-theme='dark'] {
@@ -46,6 +55,7 @@
   --tint: #1b1a17;
   --rubric: #f2846f;
   --jade: #3fb882;
+  --xray-blend: screen;
 }
 
 * { box-sizing: border-box; }
@@ -81,6 +91,7 @@ a { color: inherit; }
   position: absolute; left: 50%; top: calc(16px + env(safe-area-inset-top, 0px));
   width: 52px; height: 52px; transform: translateX(-50%);
   color: var(--jade); --logo-ink: var(--paper); border-radius: 50%;
+  z-index: 2; /* over the hairline */
 }
 .bar-mark svg { display: block; width: 100%; height: 100%; }
 .bar-links { display: flex; align-items: center; gap: 20px; }
@@ -93,15 +104,28 @@ a { color: inherit; }
 }
 
 /* ── Sheet ───────────────────────────────────────────── */
-.sheet { padding: 0 24px calc(176px + env(safe-area-inset-bottom, 0px)); }
+body { position: relative; }
+.sheet { padding: 0 var(--pad) calc(96px + env(safe-area-inset-bottom, 0px)); }
 
-.title { text-align: center; margin: 96px auto 88px; max-width: 720px; }
+.title {
+  /* On the text column, right of the hairline, so the full-height line never crosses it */
+  display: grid;
+  grid-template-columns: var(--tracks);
+  justify-content: center;
+  column-gap: var(--gutter);
+  max-width: var(--frame);
+  margin: 96px auto 88px;
+  text-align: right;
+}
+.title > * { grid-column: 2; }
 .title h1 {
   font-family: var(--ar);
   font-weight: 400;
   font-size: 58px;
   line-height: 1.5;
   margin: 0;
+  /* Justified like the body: a title that wraps on a narrow measure stretches its lines */
+  text-align: justify;
 }
 .title p {
   font-family: var(--latin);
@@ -114,34 +138,41 @@ a { color: inherit; }
 }
 
 .body {
-  position: relative;
   display: grid;
-  gap: 44px;
+  gap: 52px;
+  max-width: var(--frame);
+  margin: 0 auto;
 }
 .sec {
   display: grid;
-  grid-template-columns: 1fr var(--measure) 1fr;
+  grid-template-columns: var(--tracks);
+  justify-content: center;
   column-gap: var(--gutter);
-  align-items: start;
+  /* The note's title sits on the paragraph's first baseline */
+  align-items: baseline;
 }
 .note {
   grid-column: 1;
   justify-self: end;
-  max-width: 228px;
+  max-width: 300px;
   display: grid;
-  gap: 4px;
-  padding-top: 0.55em;
+  gap: 5px;
+  position: relative;
   text-align: right;
-  font: 400 12.5px/1.55 var(--latin);
+  /* Fixed in IBM Plex Sans, not the pairing's Latin face: the controls in these notes
+     must stay where the reader left them when the pairing changes */
+  font: 400 14px/1.6 'IBM Plex Sans', system-ui, sans-serif;
   color: var(--note);
 }
-.note b { color: var(--ink); font-weight: 500; font-size: 13.5px; }
-.note-no { font: 500 11px/16px var(--mono); color: var(--hair); }
+.note b { color: var(--ink); font-weight: 500; font-size: 16px; line-height: 1.35; }
+.note-no { font: 500 11.5px/16px var(--mono); color: var(--hair); }
+/* Out of flow, above the title, so the title is the note's first baseline */
+.note-no { position: absolute; right: 0; bottom: calc(100% + 4px); }
 .note i { font-style: italic; }
+.note kbd { font: 400 12px/1 var(--mono); border: 1px solid var(--rule); border-radius: 3px; padding: 1px 4px; }
 .note > span:last-child { text-wrap: pretty; }
-.note kbd { font: 400 11px/1 var(--mono); border: 1px solid var(--rule); border-radius: 3px; padding: 1px 4px; }
 
-.align-start .ar { text-align: start; }
+.align-start :is(.ar, .title h1) { text-align: start; }
 .ar {
   grid-column: 2;
   margin: 0;
@@ -155,62 +186,87 @@ a { color: inherit; }
 .ar code { font-family: var(--mono); font-size: 0.72em; }
 .ar strong { font-weight: 700; }
 
-/* Two hairlines on the measure: optical-margin evidence and resize handles */
+/* Hairlines on both edges of the measure, from the top of the page to the colophon. The
+   leading one is coloured by the aligner and is the only resize handle; the trailing one
+   only marks the edge. Both are optical-margin evidence. Positioned against <body>, laid
+   on the same tracks as the sections. */
 .rails {
   position: absolute;
-  inset: 0;
+  top: 0;
+  /* Ends on the colophon's rule (set from main.ts); the page bottom before that runs */
+  height: var(--rails-end, 100%);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(var(--frame), calc(100% - 2 * var(--pad)));
   display: grid;
-  grid-template-columns: 1fr var(--measure) 1fr;
+  grid-template-columns: var(--tracks);
   grid-template-rows: 1fr;
+  justify-content: center;
   column-gap: var(--gutter);
   pointer-events: none;
+  z-index: 1; /* over the positioned text layers, so the 8px over the text stays grabbable */
 }
 .rail {
   grid-column: 2;
   grid-row: 1;
+  justify-self: start;
   /* 36px hit area, weighted outward (28px into the gutter, 8px over the text) so the
-     edges of the text stay selectable */
+     edge of the text stays selectable */
   width: 36px;
+  margin-left: -28px;
   pointer-events: auto;
   cursor: ew-resize;
   position: relative;
   touch-action: none;
 }
-.rail[data-edge='left'] { justify-self: start; margin-left: -28px; }
-.rail[data-edge='right'] { justify-self: end; margin-right: -28px; }
 .rail::before {
   content: '';
   position: absolute;
-  top: -24px;
-  bottom: -24px;
+  top: 0;
+  bottom: 0;
+  left: 28px;
+  width: 1px;
+  /* Coloured by who aligns the text: jade for kashida-justify, rubric for plain CSS */
+  background: var(--jade);
+  opacity: 0.4;
+  transition: opacity 0.15s, background-color 0.15s;
+}
+.native .rail::before { background: var(--rubric); }
+.rail:hover::before, .rail:focus-visible::before, .is-dragging .rail::before { opacity: 1; }
+/* The trailing edge: a visual cue only, not a handle */
+.rails::after {
+  content: '';
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
   width: 1px;
   background: var(--hair);
   opacity: 0.14;
-  transition: opacity 0.15s;
 }
-/* The hairline sits on the measure edge itself */
-.rail[data-edge='left']::before { left: 28px; }
-.rail[data-edge='right']::before { left: 7px; }
-.rail:hover::before, .rail:focus-visible::before, .is-dragging .rail::before { opacity: 0.35; }
 .rail:focus-visible { outline: none; }
 .is-dragging { cursor: ew-resize; user-select: none; -webkit-user-select: none; }
 
 /* ── X-Ray: the jade interactive layer over the untouched visual layer ── */
 /* The library's own sheet pins these with !important; these selectors are more specific */
-.xray .ar [data-kashida-interactive],
-.xray .ar [data-kashida-interactive] * {
+/* Both layers stay legible: the visual layer recedes, and the jade layer blends into it
+   (multiply on paper, screen on dark), so where the glyphs coincide they read as one and
+   every Tatweel shows as ink the jade layer does not carry */
+.xray :is(.ar, .title h1) [data-kashida-visual] { opacity: 0.45; }
+.xray :is(.ar, .title h1) [data-kashida-interactive] { mix-blend-mode: var(--xray-blend); }
+.xray :is(.ar, .title h1) [data-kashida-interactive],
+.xray :is(.ar, .title h1) [data-kashida-interactive] * {
   color: var(--jade) !important;
   -webkit-text-fill-color: var(--jade) !important;
 }
-.xray .ar [data-kashida-interactive] [data-kashida-spacer] {
+.xray :is(.ar, .title h1) [data-kashida-interactive] [data-kashida-spacer] {
   text-decoration: underline 1px var(--jade) !important;
   text-decoration-color: var(--jade) !important;
   text-underline-offset: 0.5em;
 }
 /* Selection in ink, not the library's default blue */
-.ar [data-kashida-interactive]::selection,
-.ar [data-kashida-interactive] *::selection,
-.ar::selection, .ar *::selection { background: color-mix(in srgb, var(--ink) 16%, transparent); }
+:is(.ar, .title h1) [data-kashida-interactive]::selection,
+:is(.ar, .title h1) [data-kashida-interactive] *::selection,
+:is(.ar, .title h1)::selection, :is(.ar, .title h1) *::selection { background: color-mix(in srgb, var(--ink) 16%, transparent); }
 
 /* ── Colophon ────────────────────────────────────────── */
 .colophon {
@@ -247,90 +303,51 @@ a { color: inherit; }
 .code .c { color: var(--note); }
 .imprint { margin: 20px 0 0; text-align: center; text-wrap: balance; font: italic 400 14px/1.5 var(--latin); color: var(--note); }
 
-/* ── Dock: floating capsule ──────────────────────────── */
+/* ── Inline controls: words in the marginalia that set the page ── */
+.kw {
+  font: inherit;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  margin: 0 -0.2em;
+  padding: 0 0.2em;
+  border-radius: 0.3em;
+  cursor: pointer;
+  text-decoration: underline dotted 1px var(--hair);
+  text-underline-offset: 0.22em;
+  transition: background-color 0.15s, color 0.15s;
+}
+.kw:hover { text-decoration-style: solid; }
+.live { font-variant-numeric: tabular-nums; color: var(--ink); }
+.kw:focus-visible { outline: 1.5px solid var(--ink); outline-offset: 1px; }
+/* Chosen: a tinted chip. Rubric marks the browser's own alignment, jade the library */
+.kw[aria-checked='true'] {
+  --kw: var(--jade);
+  color: var(--kw);
+  background: color-mix(in srgb, var(--kw) 13%, transparent);
+  text-decoration: none;
+}
+.kw[data-mode='start'][aria-checked='true'],
+.kw[data-mode='justify'][aria-checked='true'] { --kw: var(--rubric); }
+.kw[data-pairing][aria-checked='true'] { --kw: var(--ink); }
+.kw:disabled { color: var(--note); background: none; text-decoration: none; cursor: not-allowed; }
+/* Note 04 and the hanging sentence of 02 describe what only kashida-justify does: struck
+   through under plain CSS */
+.native .note[data-kashida-only] > span:last-child,
+.native span[data-kashida-only],
+.native :is(.note, span)[data-kashida-only] .kw { text-decoration: line-through 1px var(--hair); }
+.native .note[data-kashida-only] b { color: var(--note); }
+
+/* Only the selection proof floats now */
 .dock {
   position: fixed;
   left: 50%;
   bottom: calc(18px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
-  display: grid;
-  justify-items: center;
-  gap: 8px;
   width: max-content;
   max-width: calc(100vw - 32px);
   z-index: 10;
 }
-.capsule {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 6px 18px;
-  padding: 8px 18px;
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--paper) 80%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.2);
-  backdrop-filter: blur(14px) saturate(1.2);
-  font: 400 12px/16px var(--ui);
-  color: var(--note);
-}
-.ctl { display: inline-flex; align-items: center; gap: 8px; }
-.ctl-k { color: var(--note); }
-#pairing {
-  font: 500 12px/16px var(--ui);
-  color: var(--ink);
-  background: transparent;
-  border: 0;
-  padding: 4px 0;
-  cursor: pointer;
-}
-.seg { gap: 0; border: 1px solid var(--rule); border-radius: 999px; padding: 2px; }
-.seg button {
-  font: inherit;
-  color: var(--note);
-  background: none;
-  border: 0;
-  border-radius: 999px;
-  padding: 3px 10px;
-  cursor: pointer;
-}
-.seg [aria-checked='true'] { color: var(--paper); }
-/* Vermilion marks the browser's own alignment, jade the library's */
-.seg [data-mode='start'][aria-checked='true'],
-.seg [data-mode='justify'][aria-checked='true'] { background: var(--rubric); }
-.seg [data-mode='minimal'][aria-checked='true'],
-.seg [data-mode='expansive'][aria-checked='true'] { background: var(--jade); }
-.seg-sep { width: 1px; height: 14px; margin: 0 4px; background: var(--rule); }
-.toggle {
-  font: inherit;
-  color: var(--note);
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-}
-.toggle i {
-  width: 26px; height: 14px; border-radius: 7px;
-  background: var(--rule);
-  position: relative;
-  transition: background 0.15s;
-}
-.toggle i::after {
-  content: '';
-  position: absolute;
-  top: 2px; left: 2px;
-  width: 10px; height: 10px; border-radius: 5px;
-  background: var(--paper);
-  transition: transform 0.15s;
-}
-.toggle[aria-checked='true'] { color: var(--ink); }
-.toggle[aria-checked='true'] i { background: var(--ink); }
-.toggle[aria-checked='true'] i::after { transform: translateX(12px); }
-#xray[aria-checked='true'] { color: var(--jade); }
-#xray[aria-checked='true'] i { background: var(--jade); }
-.toggle:disabled { opacity: 0.4; cursor: default; }
-
 .proof {
   display: flex;
   align-items: center;
@@ -359,34 +376,34 @@ a { color: inherit; }
 
 /* ── Narrow screens: marginalia become running heads ─── */
 @media (max-width: 900px) {
-  .sheet { padding-left: 16px; padding-right: 16px; }
-  .title { margin: 56px auto 56px; }
+  :root { --pad: 16px; }
+  .title { margin: 56px auto 56px; grid-template-columns: minmax(0, var(--measure)); justify-content: center; }
+  .title > * { grid-column: 1; }
   .title h1 { font-size: 42px; }
   .title p { font-size: 16px; }
+  .body { gap: 48px; }
   .sec, .rails { grid-template-columns: minmax(0, var(--measure)); justify-content: center; }
-  .note, .ar, .rail { grid-column: 1; }
-  /* The side margin is only 16px here: keep the hit area inside it */
-  .rail { width: 24px; }
-  .rail[data-edge='left'] { margin-left: -12px; }
-  .rail[data-edge='right'] { margin-right: -12px; }
-  .rail[data-edge='left']::before { left: 12px; }
-  .rail[data-edge='right']::before { left: 11px; }
+  .sec { row-gap: 14px; }
+  .ar, .rail, .rails::after { grid-column: 1; }
+  /* Marginalia follow their paragraph */
   .note {
+    grid-column: 1;
+    grid-row: 2;
     justify-self: stretch;
     max-width: none;
     text-align: left;
-    padding: 0 0 10px;
-    font-size: 12px;
-    display: block;
+    padding: 0;
+    font-size: 14px;
+    gap: 3px;
   }
-  .note > span:last-child { display: none; }
-  .note b { font-size: 12px; margin-left: 6px; }
+  .note b { font-size: 15px; }
+  .sec { align-items: start; }
+  .note-no { position: static; }
+  /* The side margin is only 16px here: keep the hit area inside it */
+  .rail { width: 24px; margin-left: -12px; }
+  .rail::before { left: 12px; }
   .bar-npm { display: none; }
   .bar-mark { width: 40px; height: 40px; top: calc(12px + env(safe-area-inset-top, 0px)); }
-  .capsule { border-radius: 20px; gap: 6px 14px; padding: 8px 14px; }
-}
-@media (max-width: 600px) {
-  .ctl > .ctl-k { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .proof { animation: none; }

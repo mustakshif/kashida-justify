@@ -192,14 +192,14 @@ describe('layout quality', () => {
 
   it('expansive style uses more and longer kashidas, never squeezing spaces', () => {
     for (const width of [220, 320, 480]) {
-      const minimal = layoutParagraph(prepareParagraph(sample, dummyProfile, deterministicMeasurer), width);
+      const compact = layoutParagraph(prepareParagraph(sample, dummyProfile, deterministicMeasurer), width);
       const expansiveOpts = { stretchStyle: 'expansive' as const };
       const expansive = layoutParagraph(
         prepareParagraph(sample, dummyProfile, deterministicMeasurer, expansiveOpts),
         width,
         expansiveOpts
       );
-      const m = stats(minimal);
+      const m = stats(compact);
       const e = stats(expansive);
       expect(e.added, `width ${width}`).toBeGreaterThan(m.added);
       expect(e.perWord, `width ${width}`).toBeGreaterThan(m.perWord);

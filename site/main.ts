@@ -1,6 +1,6 @@
 import { justify, type JustifyController, type JustifyOptions } from '../src/index';
 
-type Rhythm = 'minimal' | 'expansive';
+type Rhythm = 'compact' | 'expansive';
 
 interface Pairing {
   key: string;
@@ -64,9 +64,10 @@ const MEASURE_MIN = 260;
 const MEASURE_MAX = 620;
 
 const root = document.documentElement;
-const paragraphs = [...document.querySelectorAll<HTMLElement>('.ar')];
+// The title follows the same alignment as the body
+const paragraphs = [...document.querySelectorAll<HTMLElement>('.title h1, .ar')];
 const body = document.getElementById('body')!;
-const pairingSelect = document.getElementById('pairing') as HTMLSelectElement;
+const pairingBtns = [...document.querySelectorAll<HTMLButtonElement>('[data-pairing]')];
 const hangingBtn = document.getElementById('hanging') as HTMLButtonElement;
 const xrayBtn = document.getElementById('xray') as HTMLButtonElement;
 const modeBtns = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')];
@@ -74,7 +75,7 @@ const modeBtns = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')
 const state = {
   measure: 460,
   pairing: PAIRINGS[0]!,
-  rhythm: 'minimal' as Rhythm,
+  rhythm: 'compact' as Rhythm,
   native: false,
   hanging: true,
   xray: false,
@@ -89,6 +90,8 @@ function options(): JustifyOptions {
     hangingPunctuation: state.hanging,
     alternateFeatures: state.pairing.alternates,
     maxAlternatesPerLine: state.pairing.alternates ? 1 : undefined,
+    // The page drives width changes itself (below), so it can time every relayout
+    observeResize: false,
   };
 }
 
@@ -109,36 +112,79 @@ async function mount(): Promise<void> {
   }
   if (token !== mountToken || state.native) return;
   controllers = paragraphs.map((el) => justify(el, options()));
+  timed(() => controllers.forEach((c) => c.relayout()));
 }
+
+/* ── Live figures in note 03: the column's width and the time to set the page ── */
+
+const liveWidth = document.getElementById('liveWidth')!;
+const liveMs = document.getElementById('liveMs')!;
+const firstAr = document.querySelector<HTMLElement>('.ar')!;
+
+/** Runs a synchronous relayout of the whole page and reports how long it took. */
+function timed(run: () => void): void {
+  const t0 = performance.now();
+  run();
+  const ms = performance.now() - t0;
+  liveWidth.textContent = `${Math.round(firstAr.getBoundingClientRect().width)} px`;
+  // Plain CSS modes: the browser sets the text, there is nothing of ours to time
+  liveMs.textContent = controllers.length ? `${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms` : '— ms';
+}
+
+let lastWidth = 0;
+new ResizeObserver(() => {
+  const w = firstAr.getBoundingClientRect().width;
+  // Our own relayouts change the height; only a new width needs one
+  if (Math.abs(w - lastWidth) < 0.5) return;
+  lastWidth = w;
+  timed(() => controllers.forEach((c) => c.relayout()));
+}).observe(firstAr);
 
 function unmount(): void {
   controllers.forEach((c) => c.destroy());
   controllers = [];
 }
 
-/* ── Measure: the two hairlines are the only handle ─────── */
+/* ── Measure: the leading hairline is the only handle ───── */
+
+/** The widest measure the window leaves room for beside the marginalia. */
+function maxMeasure(): number {
+  const body = document.getElementById('body')!;
+  const css = getComputedStyle(root);
+  const wide = matchMedia('(min-width: 901px)').matches;
+  const room = wide
+    ? body.clientWidth - parseFloat(css.getPropertyValue('--note-min')) - parseFloat(css.getPropertyValue('--gutter'))
+    : body.clientWidth;
+  return Math.max(MEASURE_MIN, Math.min(MEASURE_MAX, Math.floor(room)));
+}
 
 function setMeasure(px: number): void {
-  state.measure = Math.round(Math.min(MEASURE_MAX, Math.max(MEASURE_MIN, px)));
+  state.measure = Math.round(Math.min(maxMeasure(), Math.max(MEASURE_MIN, px)));
   root.style.setProperty('--measure', `${state.measure}px`);
   for (const rail of rails) {
     rail.setAttribute('aria-valuenow', String(state.measure));
     rail.setAttribute('aria-valuetext', `${state.measure} pixels`);
   }
-  // ResizeObserver inside the library re-lays out every paragraph on the next frame
+  // The ResizeObserver on the first paragraph (below) re-lays out the page, timed
 }
 
 const rails = [...document.querySelectorAll<HTMLElement>('.rail')];
+
+// The hairline belongs to the specimen, not the colophon: stop it on the colophon's top rule
+const colophon = document.getElementById('colophon')!;
+const placeRailsEnd = (): void => {
+  const end = colophon.getBoundingClientRect().top + window.scrollY;
+  root.style.setProperty('--rails-end', `${Math.round(end)}px`);
+};
+new ResizeObserver(placeRailsEnd).observe(document.getElementById('sheet')!);
 for (const rail of rails) {
   rail.setAttribute('aria-valuemin', String(MEASURE_MIN));
   rail.setAttribute('aria-valuemax', String(MEASURE_MAX));
-  // Keyboard: arrows widen or narrow symmetrically, outward on either side means wider
+  // Keyboard: moving the leading (left) edge left widens the column
   rail.addEventListener('keydown', (e) => {
-    const outward = rail.dataset.edge === 'right' ? 'ArrowRight' : 'ArrowLeft';
-    const inward = rail.dataset.edge === 'right' ? 'ArrowLeft' : 'ArrowRight';
     const step = e.shiftKey ? 40 : 10;
-    if (e.key === outward) setMeasure(state.measure + step);
-    else if (e.key === inward) setMeasure(state.measure - step);
+    if (e.key === 'ArrowLeft') setMeasure(state.measure + step);
+    else if (e.key === 'ArrowRight') setMeasure(state.measure - step);
     else return;
     e.preventDefault();
   });
@@ -154,8 +200,8 @@ for (const rail of rails) {
     endDrag?.();
     // Relative to where the drag began, so grabbing the wide hit area off the line never jumps
     const startX = e.clientX;
-    const startMeasure = state.measure;
-    const outward = rail.dataset.edge === 'right' ? 1 : -1;
+    // Start from the rendered width: the grid may have narrowed the column below --measure
+    const startMeasure = Math.min(state.measure, maxMeasure());
     const id = e.pointerId;
     const listeners = new AbortController();
     const opts = { signal: listeners.signal };
@@ -174,8 +220,9 @@ for (const rail of rails) {
         if (ev.pointerId !== id) return;
         // The button came up without a pointerup reaching us
         if ((ev.buttons & 1) === 0) return end();
-        // Symmetric: the column stays centred, so each edge moves by the pointer's travel
-        setMeasure(startMeasure + 2 * outward * (ev.clientX - startX));
+        // Notes and text are centred as one block, so the hairline moves half as far as
+        // the measure changes: twice the pointer's travel keeps the line under the pointer
+        setMeasure(startMeasure - 2 * (ev.clientX - startX));
       },
       opts
     );
@@ -190,11 +237,10 @@ for (const rail of rails) {
 
 /* ── Pairing ────────────────────────────────────────────── */
 
-for (const p of PAIRINGS) {
-  const opt = document.createElement('option');
-  opt.value = p.key;
-  opt.textContent = p.label;
-  pairingSelect.appendChild(opt);
+// The inline words in note 03 name the pairing briefly; the tooltip gives the faces
+for (const btn of pairingBtns) {
+  const p = PAIRINGS.find((x) => x.key === btn.dataset.pairing);
+  if (p) btn.title = `${p.label}: ${p.arName} & ${p.latinName}`;
 }
 
 function applyPairing(): void {
@@ -206,14 +252,19 @@ function applyPairing(): void {
   document.getElementById('imprintFonts')!.textContent = `${p.arName} & ${p.latinName}`;
 }
 
-pairingSelect.addEventListener('change', () => {
-  state.pairing = PAIRINGS.find((p) => p.key === pairingSelect.value) ?? PAIRINGS[0]!;
-  applyPairing();
-  renderCode();
-  void mount();
-});
+for (const btn of pairingBtns) {
+  btn.addEventListener('click', () => {
+    const next = PAIRINGS.find((p) => p.key === btn.dataset.pairing) ?? PAIRINGS[0]!;
+    if (next === state.pairing) return;
+    state.pairing = next;
+    pairingBtns.forEach((b) => b.setAttribute('aria-checked', String(b === btn)));
+    applyPairing();
+    renderCode();
+    void mount();
+  });
+}
 
-/* ── Alignment: CSS Right | CSS Justify | Minimal | Expansive in one pill ── */
+/* ── Alignment: the four words in note 01 (CSS justify, CSS right, compact, expansive) ── */
 
 for (const btn of modeBtns) {
   btn.addEventListener('click', () => {
@@ -223,25 +274,45 @@ for (const btn of modeBtns) {
     // The two CSS modes unmount the library: plain text-align: start or justify
     state.native = mode === 'start' || mode === 'justify';
     root.classList.toggle('align-start', mode === 'start');
-    if (mode === 'minimal' || mode === 'expansive') state.rhythm = mode;
+    root.classList.toggle('native', state.native);
+    if (mode === 'compact' || mode === 'expansive') state.rhythm = mode;
     // Native unmounts the library in place; the controls that only act on it rest meanwhile
-    xrayBtn.disabled = state.native;
-    hangingBtn.disabled = state.native;
+    for (const b of [xrayBtn, hangingBtn]) {
+      b.disabled = state.native;
+      b.title = state.native ? 'Acts on kashida-justify: choose compact or expansive' : '';
+    }
     root.classList.toggle('xray', state.xray && !state.native);
     if (state.native) {
       if (!wasNative) void mount();
     } else if (wasNative) void mount();
-    else controllers.forEach((c) => c.update(options()));
+    else timed(() => controllers.forEach((c) => c.update(options())));
+    if (state.native) timed(() => {});
     renderCode();
   });
 }
+
+// Shortcuts: the initial of each mode (J, R, C, E)
+const MODE_KEYS: Record<string, string> = { j: 'justify', r: 'start', c: 'compact', e: 'expansive' };
+for (const btn of modeBtns) {
+  const key = Object.keys(MODE_KEYS).find((k) => MODE_KEYS[k] === btn.dataset.mode)!;
+  btn.setAttribute('aria-keyshortcuts', key.toUpperCase());
+  btn.title = `${btn.title} · ${key.toUpperCase()}`;
+}
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  const t = e.target as HTMLElement;
+  if (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+  const mode = MODE_KEYS[e.key.toLowerCase()];
+  if (!mode) return;
+  document.querySelector<HTMLButtonElement>(`[data-mode="${mode}"]`)?.click();
+});
 
 /* ── Hanging punctuation and X-Ray ─────────────────────── */
 
 hangingBtn.addEventListener('click', () => {
   state.hanging = !state.hanging;
   hangingBtn.setAttribute('aria-checked', String(state.hanging));
-  controllers.forEach((c) => c.update(options()));
+  timed(() => controllers.forEach((c) => c.update(options())));
   renderCode();
 });
 
@@ -257,10 +328,12 @@ const proof = document.getElementById('proof')!;
 const proofText = document.getElementById('proofText')!;
 const proofMeta = document.getElementById('proofMeta')!;
 
+const sheet = document.getElementById('sheet')!;
+
 document.addEventListener('selectionchange', () => {
   const sel = document.getSelection();
   const text = sel?.toString() ?? '';
-  const inBody = !!sel && sel.rangeCount > 0 && body.contains(sel.getRangeAt(0).commonAncestorContainer);
+  const inBody = !!sel && sel.rangeCount > 0 && sheet.contains(sel.getRangeAt(0).commonAncestorContainer);
   if (!inBody || text.trim().length === 0) {
     proof.hidden = true;
     return;
