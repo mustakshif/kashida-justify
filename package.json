@@ -44,6 +44,8 @@
   ],
   "scripts": {
     "dev": "vite playground",
+    "site": "vite site",
+    "site:build": "vite build site",
     "build": "tsc --noEmit && vite build && vite build -c vite.global.config.ts --mode global && vite build -c vite.global.config.ts --mode auto && node scripts/copy-cts.mjs",
     "test": "vitest run",
     "test:watch": "vitest",

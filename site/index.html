@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>kashida-justify — Optical Arabic justification for the web</title>
+  <link rel="icon" href="./logo.svg" type="image/svg+xml">
+  <meta name="description" content="DOM-clean, Knuth–Plass Arabic Kashida justification for the web." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Aref+Ruqaa:wght@400;700&family=Noto+Naskh+Arabic:wght@400;600&family=IBM+Plex+Sans+Arabic:wght@400;600&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Sans:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap"
+  />
+  <link rel="stylesheet" href="./style.css" />
+  <script>
+    // Theme before first paint: a saved choice wins, otherwise the system's
+    try {
+      const t = localStorage.getItem('kj-theme');
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    } catch {}
+  </script>
+</head>
+<body>
+  <header class="bar">
+    <a class="bar-name" href="./">kashida-justify</a>
+    <a class="bar-mark" href="./" aria-label="kashida-justify home"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><circle cx="500" cy="500" r="500" fill="currentColor"/><path style="fill:var(--logo-ink, #faf8f4)" d="M23.6 651.9L734 651.9L734 638.3Q734 596.1 711 576.3Q688.1 556.4 639.7 556.4L292.5 556.4L292.5 407L588.3 266.9L588.3 344.4L321.1 471.5L321.1 475.2L639.7 475.2Q717.9 475.2 754.1 514.3Q790.4 553.3 790.4 636.4L790.4 657.5L740.2 733.1L57.7 733.1A500 500 0 0 1 23.6 651.9Z"/></svg></a>
+    <nav class="bar-links">
+      <code class="bar-npm">npm i kashida-justify</code>
+      <a href="https://github.com/mustakshif/kashida-justify">GitHub</a>
+      <button class="bar-theme" type="button" id="themeToggle" aria-label="Toggle dark mode">◐</button>
+    </nav>
+  </header>
+
+  <main class="sheet" id="sheet">
+    <hgroup class="title">
+      <h1 lang="ar" dir="rtl">إيقاعُ السَّطرِ العربيّ</h1>
+      <p><span class="nw">Typographic rhythm,</span> <span class="nw">optical margins,</span> <span class="nw">and DOM-clean Kashida justification</span> <span class="nw">for the web.</span></p>
+    </hgroup>
+
+    <article class="body" id="body">
+      <div class="rails">
+        <span class="rail" data-edge="left" role="separator" aria-orientation="vertical" aria-label="Column width" tabindex="0"></span>
+        <span class="rail" data-edge="right" role="separator" aria-orientation="vertical" aria-label="Column width" tabindex="0"></span>
+      </div>
+
+      <section class="sec">
+        <aside class="note">
+          <span class="note-no">01</span>
+          <b>Paragraph Rhythm</b>
+          <span><span class="nw">Lines are broken globally</span> <span class="nw">via Knuth–Plass.</span> <span class="nw">Switch to <i>Expansive</i> below</span> <span class="nw">to let lines breathe</span> <span class="nw">with longer, staggered</span> <span class="nw">calligraphic strokes.</span></span>
+        </aside>
+        <p class="ar" lang="ar" dir="rtl">قامتِ الكتابةُ العربيةُ منذُ القِدَمِ على اتصالِ الحروفِ وجريانِها فوقَ السطرِ كأنّها نَفَسٌ واحدٌ لا ينقطع. وحينَ تُكرِهُ المتصفّحاتُ الحديثةُ النصوصَ على ضبطِ الهوامشِ بتوسيعِ الفراغاتِ وحدَها، تتفكّكُ الكتلةُ البصريةُ وتتخلّلُها فجواتٌ بيضاءُ غريبةٌ عن روحِ الخطّ العربيّ؛ أمّا الكشيدةُ فتُعيدُ للفقرةِ توازنَها الأصيلَ، إذ تمتصُّ الفائضَ في مواضعِ الوصلِ المألوفةِ بهدوءٍ وتناسُق.</p>
+      </section>
+
+      <section class="sec">
+        <aside class="note">
+          <span class="note-no">02</span>
+          <b>Optical Margins &amp; Alternates</b>
+          <span><span class="nw">Watch the faint</span> <span class="nw">margin hairlines</span> <span class="nw">as you resize:</span> <span class="nw">quotes and stops</span> <span class="nw">hang outside the measure</span> <span class="nw">so letterforms</span> <span class="nw">align optically,</span> <span class="nw">while calligraphic alternates</span> <span class="nw">grace line endings.</span></span>
+        </aside>
+        <p class="ar" lang="ar" dir="rtl">«ليستْ حافّةُ السطرِ مجرّدَ حدٍّ هندسيٍّ أصمَّ، بل هي ميزانٌ تُقاسُ به راحةُ العين»، هكذا أدركَ الخطّاطونَ الأوائلُ وهم يضبطونَ أواخرَ السطورِ على الورق. فعلاماتُ الترقيمِ الخفيفةُ (من فاصلةٍ، أو نقطةٍ، أو قوسٍ) تنسحبُ برفقٍ خارجَ الإطارِ كي تصطفَّ الحروفُ نفسُها على خطٍّ بصريٍّ مستقيم، بينما تتكفّلُ البدائلُ الخطّيةُ في خواتيمِ الكلماتِ بلمِّ شملِ السطرِ دونَ تكلُّفٍ أو ازدحام.</p>
+      </section>
+
+      <section class="sec">
+        <aside class="note">
+          <span class="note-no">03</span>
+          <b>Bidi &amp; Rich Inline</b>
+          <span><span class="nw">Latin terms,</span> <span class="nw">monospace code,</span> <span class="nw">bold spans,</span> <span class="nw">and multi-word links</span> <span class="nw">are measured</span> <span class="nw">in their true cascade context</span> <span class="nw">and calibrated</span> <span class="nw">across engines.</span></span>
+        </aside>
+        <p class="ar" lang="ar" dir="rtl">وفي بيئةِ الويبِ المعاصرةِ تتجاورُ العربيةُ يوميًّا مع مصطلحاتٍ تقنيّةٍ مثلَ خوارزميّةِ Knuth–Plass وجداولِ OpenType ومحرّكِ HarfBuzz، ومع رموزٍ كالمحرّفِ <code>U+0640</code> وأرقامِ القياسِ الدقيقةِ (1.25em). لذا يقيسُ المحرّكُ كلَّ عنصرٍ بأسلوبِهِ الفعليّ، سواءٌ أكانَ <strong>نصًّا عريضًا بارزًا</strong> أم <a href="#colophon">رابطًا متعدّدَ الكلماتِ</a>، ويُعايِرُ فروقَ الرسمِ بينَ المتصفّحاتِ كي يستقرَّ السطرُ في كلِّ عرض.</p>
+      </section>
+
+      <section class="sec">
+        <aside class="note">
+          <span class="note-no">04</span>
+          <b>DOM-Clean Selection</b>
+          <span><span class="nw">Highlight any</span> <span class="nw">stretched word above,</span> <span class="nw">press <kbd>⌘F</kbd>,</span> <span class="nw">or toggle <i>X-Ray</i>.</span> <span class="nw">What your eyes see</span> <span class="nw">is elongated calligraphy;</span> <span class="nw">what the DOM,</span> <span class="nw">clipboard, dictionary,</span> <span class="nw">and screen reader touch</span> <span class="nw">is untouched plain text.</span></span>
+        </aside>
+        <p class="ar" lang="ar" dir="rtl">جَرِّبِ الآنَ أَنْ تُحَدِّدَ هَذِهِ الْكَلِمَاتِ الْمَمْدُودَةَ بِالْفَأْرَةِ، أَوْ تَبْحَثَ عَنْ كَلِمَةِ «الْمَمْدُودَةِ» وَ«تَشْكِيلِهَا» فِي الصَّفْحَةِ، أَوْ تَنْسَخَهَا إِلَى مُعْجَمِكَ؛ سَتَجِدُ النَّصَّ صَافِيًا خَالِيًا مِنْ أَيِّ مَطَّةٍ دَخِيلَةٍ، يَقْرَؤُهُ قَارِئُ الشَّاشَةِ بِإِيقَاعٍ طَبِيعِيٍّ مُتَّصِلٍ، بَيْنَمَا تَتَكَفَّلُ الطَّبَقَةُ الْمَرْئِيَّةُ السُّفْلِيَّةُ بِجَمَالِ الْمَنْظَرِ وَدِقَّةِ التَّشْكِيلِ.</p>
+      </section>
+    </article>
+
+    <footer class="colophon" id="colophon">
+      <div class="tabs" role="tablist" aria-label="Install">
+        <button role="tab" type="button" aria-selected="true" data-tab="script">Script</button>
+        <button role="tab" type="button" aria-selected="false" data-tab="esm">ESM</button>
+        <button role="tab" type="button" aria-selected="false" data-tab="element">Web Component</button>
+        <button type="button" class="copy" id="copyCode">Copy</button>
+      </div>
+      <pre class="code" role="tabpanel"><code id="code"></code></pre>
+      <p class="imprint"><span class="nw">Set in <span id="imprintFonts">Amiri &amp; EB Garamond</span>.</span> <span class="nw">Justified live by kashida-justify</span> <span class="nw">· MIT</span></p>
+    </footer>
+  </main>
+
+  <div class="dock" id="dock">
+    <div class="proof" id="proof" role="status" aria-live="polite" hidden>
+      <span class="proof-text" id="proofText" lang="ar" dir="rtl"></span>
+      <span class="proof-meta" id="proofMeta"></span>
+    </div>
+    <div class="capsule" role="toolbar" aria-label="Typesetting controls">
+      <label class="ctl">
+        <span class="ctl-k">Pairing</span>
+        <select id="pairing"></select>
+      </label>
+      <div class="ctl seg" role="radiogroup" aria-label="Justification">
+        <button type="button" role="radio" aria-checked="false" data-mode="start" title="CSS default: text-align: start (right in Arabic)">Right</button>
+        <button type="button" role="radio" aria-checked="false" data-mode="justify" title="CSS text-align: justify, widening spaces only">Justify</button>
+        <span class="seg-sep" aria-hidden="true"></span>
+        <button type="button" role="radio" aria-checked="true" data-mode="minimal" title="kashida-justify, minimal stretch">Minimal</button>
+        <button type="button" role="radio" aria-checked="false" data-mode="expansive" title="kashida-justify, expansive stretch">Expansive</button>
+      </div>
+      <button type="button" class="ctl toggle" role="switch" aria-checked="true" id="hanging"><i></i>Hanging</button>
+      <button type="button" class="ctl toggle" role="switch" aria-checked="false" id="xray"><i></i>X-Ray</button>
+    </div>
+  </div>
+
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>
