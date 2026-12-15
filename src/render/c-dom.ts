@@ -129,6 +129,7 @@ export function createCDomRenderer(
       kind: 'visual',
       disablePointerEvents: true,
       keepIds: false,
+      bidiMarks: true,
     }, hostWordSpacing, box);
     renderLines(interactiveFrag, lines, spaceWidth, targetWidth, tokens, {
       kind: 'interactive',

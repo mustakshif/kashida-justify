@@ -382,6 +382,9 @@ export function createBrowserMeasurer(): TextMeasurer {
     for (let i = 0; i < strings.length; i++) {
       const span = document.createElement('span');
       span.style.whiteSpace = 'pre';
+      // Isolated, or bidi reordering splits a mixed word such as «(1.25em).» around its
+      // neighbours and the rect spans the gap (Chromium and WebKit: 249px for 77px).
+      span.style.unicodeBidi = 'isolate';
       span.textContent = strings[i]!;
       spans[i] = span;
       // Browsers shape Arabic across adjacent inline elements: without a separator the

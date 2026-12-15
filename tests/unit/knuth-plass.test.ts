@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { layoutParagraph } from '../../src/layout/knuth-plass';
 import type { StyleProfile, TextMeasurer } from '../../src/measure/measurer';
-import { createTatweelProvider, prepareParagraph } from '../../src/measure/providers';
+import { createTatweelProvider, nonArabicTail, prepareParagraph } from '../../src/measure/providers';
 import type { PreparedWord } from '../../src/types';
 
 const dummyProfile: StyleProfile = {
@@ -208,5 +208,31 @@ describe('layout quality', () => {
         expect(line.stretchedLineWidth).toBeLessThanOrEqual(width - 0.5);
       }
     }
+  });
+});
+
+describe('the gap after a Latin word', () => {
+  it('takes the tail from the last letter, only when it is not Arabic', () => {
+    expect(nonArabicTail('Knuth–Plass')).toBe('s');
+    expect(nonArabicTail('(1.25em).')).toBe('m).');
+    expect(nonArabicTail('U+0640')).toBe('U+0640');
+    expect(nonArabicTail('HarfBuzz،')).toBe('z،');
+    expect(nonArabicTail('الكلماتِ،')).toBe('');
+    expect(nonArabicTail('2025')).toBe('');
+  });
+
+  it('is measured on its own and counted in the line width', () => {
+    // The test measurer gives 4.5px between Arabic letters and 6.2px after a Latin tail
+    const prepared = prepareParagraph('كلمة Knuth كلمة', dummyProfile, deterministicMeasurer);
+    expect(prepared.spaceWidth).toBeCloseTo(4.5);
+    const [a, b, c] = prepared.words.map((w) => w.spaceAfter);
+    expect(a).toBeUndefined();
+    expect(b).toBeCloseTo(6.2);
+    expect(c).toBeUndefined();
+    const w = prepared.words.reduce((s, x) => s + x.baseWidth, 0);
+    // Fits with two 4.5px gaps, not with 4.5 + 6.2: the last word moves down
+    const lines = layoutParagraph(prepared, w + 4.5 + 4.5 + 1);
+    expect(lines.map((l) => l.words.length)).toEqual([2, 1]);
+    expect(layoutParagraph(prepared, w + 4.5 + 6.2 + 1).map((l) => l.words.length)).toEqual([3]);
   });
 });

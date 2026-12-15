@@ -5,6 +5,7 @@
  */
 const HANG_END = new Set(['،', '.', ',', '؛', ';', ':', '۔', '»', ')', ']', '}', '”', '’', '"', "'", '›']);
 const HANG_START = new Set(['«', '(', '[', '{', '“', '‘', '"', "'", '‹']);
+/** Longest punctuation run at a word edge that still counts as attached to the word. */
 const MAX_RUN = 2;
 /**
  * A left-to-right letter next to the run: bidi reordering may place the punctuation inside
@@ -16,13 +17,17 @@ const WORD_CHAR_RE = /[\p{L}\p{N}\p{M}]/u;
 const hangsNext = (ch: string): boolean => WORD_CHAR_RE.test(ch) && !LTR_LETTER_RE.test(ch);
 
 export interface HangRuns {
-  /** Opening punctuation that may hang past the line start ('' if none) */
+  /** The opening mark that may hang past the line start ('' if none) */
   lead: string;
-  /** Closing punctuation that may hang past the line end ('' if none) */
+  /** The closing mark that may hang past the line end ('' if none) */
   trail: string;
 }
 
-/** Leading and trailing hangable punctuation runs of a word. */
+/**
+ * The marks of a word that may hang. A run of up to two marks may sit against the word, but
+ * only the outermost one hangs (CSS Text 3: at most one punctuation character per line
+ * edge), so «العين»،» hangs the comma and keeps the quote inside the measure.
+ */
 export function hangableRuns(raw: string): HangRuns {
   const chars = Array.from(raw);
   let s = 0;
@@ -31,7 +36,7 @@ export function hangableRuns(raw: string): HangRuns {
   while (e > s && chars.length - e < MAX_RUN && HANG_END.has(chars[e - 1]!)) e--;
   // A word made only of punctuation never hangs: the whole token would leave the measure
   if (e <= s) return { lead: '', trail: '' };
-  const lead = s > 0 && hangsNext(chars[s]!) ? chars.slice(0, s).join('') : '';
-  const trail = e < chars.length && hangsNext(chars[e - 1]!) ? chars.slice(e).join('') : '';
+  const lead = s > 0 && hangsNext(chars[s]!) ? chars[0]! : '';
+  const trail = e < chars.length && hangsNext(chars[e - 1]!) ? chars[chars.length - 1]! : '';
   return { lead, trail };
 }

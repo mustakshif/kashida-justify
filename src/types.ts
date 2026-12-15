@@ -27,10 +27,12 @@ export interface PreparedWord {
   options: StretchOption[];
   /** A forced line break (`<br>`) follows this word: it always ends a line */
   forcedBreakAfter?: boolean;
-  /** 词首开引号、开括号的实测宽度（px）：该词位于行首时可悬挂出行首边界 */
+  /** 词首最外侧开引号或开括号的实测宽度（px）：该词位于行首时可悬挂出行首边界 */
   hangStart?: number;
-  /** 词尾句读、闭引号、闭括号的实测宽度（px）：该词位于两端对齐行末时可悬挂出行末边界 */
+  /** 词尾最外侧那一个句读、闭引号或闭括号的实测宽度（px）：该词位于两端对齐行末时可悬挂出行末边界 */
   hangEnd?: number;
+  /** 该词之后那个空格的实测宽度（px），仅在与 spaceWidth 不同时给出（如拉丁词后的空格） */
+  spaceAfter?: number;
 }
 
 export interface PreparedParagraph {
@@ -86,7 +88,7 @@ export interface JustifyOptions {
   stretchStyle?: 'minimal' | 'expansive';
   /**
    * 标点悬挂，默认开启：两端对齐行末的句读（، . ؛ : 等）与闭引号、闭括号，以及行首的开引号、
-   * 开括号，伸出版心边界，让文字的视觉边缘对齐。可悬挂的距离以元素到最近的裁剪边界（overflow
+   * 开括号，伸出版心边界，让文字的视觉边缘对齐；每行每侧至多悬挂一个标点（两个相连时只悬挂最外侧的那个）。可悬挂的距离以元素到最近的裁剪边界（overflow
    * 不为 visible 的祖先、`contain: paint`、视口）之间的余量为限，余量不足时只悬挂一部分或不悬挂，
    * 标点不会被裁掉，也不会撑出滚动条。设为 false 关闭。
    */

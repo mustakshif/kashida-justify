@@ -218,6 +218,19 @@ function joinsAcross(before: string, after: string): boolean {
 }
 
 /** True when the word must be measured piecewise (mixed styles or atomic pieces). */
+const LAST_LETTER_RE = /\p{L}(?=[^\p{L}]*$)/u;
+const ARABIC_SCRIPT_RE = /\p{Script=Arabic}/u;
+
+/**
+ * `raw` from its last letter on (`Knuth–Plass` -> `s`, `(1.25em).` -> `m).`) when that letter
+ * is not Arabic: the script the gap after the word is set in. '' for Arabic or letterless words.
+ */
+export function nonArabicTail(raw: string): string {
+  const m = LAST_LETTER_RE.exec(raw);
+  if (!m || ARABIC_SCRIPT_RE.test(m[0])) return '';
+  return raw.slice(m.index);
+}
+
 function isMixed(token: StyledTokenInput): boolean {
   const frags = token.fragments;
   if (!frags || frags.length <= 1) return false;
@@ -360,6 +373,18 @@ export function prepareStyledTokens(
   spaceGroup.strings.add('ا ا');
   spaceGroup.strings.add('اا');
   spaceGroup.strings.add(' ');
+
+  // The gap after a word takes the script of the word's last letter (Chromium), so after a
+  // Latin word Aref Ruqaa sets the wide Latin space: 4px more per gap than the Arabic probe,
+  // enough to push a line's last word down. Such gaps get their own probe, in the same style.
+  const spaceTails = new Map<string, string>();
+  for (const token of tokens) {
+    const tail = nonArabicTail(token.raw);
+    if (!tail) continue;
+    spaceTails.set(token.raw, tail);
+    spaceGroup.strings.add(`${tail} ا`);
+    spaceGroup.strings.add(`${tail}ا`);
+  }
 
   /**
    * Hangable punctuation of a token, measured on its own (punctuation never joins) in the
@@ -523,6 +548,11 @@ export function prepareStyledTokens(
       };
       if (plan.hang?.lead) pw.hangStart = widthOf([plan.hang.lead]);
       if (plan.hang?.trail) pw.hangEnd = widthOf([plan.hang.trail]);
+      const tail = spaceTails.get(token.raw);
+      if (tail) {
+        const gap = (rootWidths.get(`${tail} ا`) ?? 0) - (rootWidths.get(`${tail}ا`) ?? 0);
+        if (gap > 0.5 && Math.abs(gap - spaceWidth) > 0.05) pw.spaceAfter = gap;
+      }
       preparedCache.set(key, pw);
     }
     // The cached word is shared between occurrences; the break flag is per occurrence

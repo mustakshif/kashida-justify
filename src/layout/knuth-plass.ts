@@ -330,6 +330,10 @@ export function layoutParagraph(
   let maxHangEnd = 0;
   for (let k = 0; k < n; k++) maxHangEnd = Math.max(maxHangEnd, hangEndOf(k));
 
+  // Width of the gaps after words 0..k-1 (a gap after a Latin word can be wider)
+  const prefGap = new Float64Array(n + 1);
+  for (let k = 0; k < n; k++) prefGap[k + 1] = prefGap[k]! + (words[k]!.spaceAfter ?? spaceWidth);
+
   const prefW = new Float64Array(n + 1);
   // For the exact lower bound below: the most width a word can gain (one option per
   // word) and the most its penalty can lower a line's cost (only negative penalties do).
@@ -450,7 +454,7 @@ export function layoutParagraph(
       const gaps = wordCount - 1;
       const baseWordsW = prefW[j]! - prefW[i]!;
       // Width inside the measure: hanging punctuation sits outside it
-      const fullLineW = baseWordsW + gaps * spaceWidth - hangStart;
+      const fullLineW = baseWordsW + (prefGap[j - 1]! - prefGap[i]!) - hangStart;
 
       // Soft-wrap invariant: multi-word lines must fit within targetWidth - 0.5. The bound
       // with the widest possible end hang only grows with j, so past it no line fits.

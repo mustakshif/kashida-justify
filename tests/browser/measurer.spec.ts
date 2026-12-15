@@ -150,3 +150,33 @@ test('catches a pair adjustment Canvas drops between a letter and attached punct
     expect(Math.abs(measured! - dom), word).toBeLessThan(0.3);
   }
 });
+
+test('measures a mixed-direction word in the DOM sandbox at its own width', async ({ page }) => {
+  await page.goto('/');
+  const measurerModule = `/@fs${process.cwd()}/src/measure/measurer.ts`;
+  const result = await page.evaluate(async (modulePath) => {
+    const { createBrowserMeasurer, extractStyleProfile } = await import(modulePath);
+    const host = document.createElement('p');
+    host.dir = 'rtl';
+    host.style.font = '18px sans-serif';
+    document.body.appendChild(host);
+    const dom = (w: string) => {
+      const s = document.createElement('span');
+      s.style.cssText = 'font: 18px sans-serif; white-space: pre;';
+      s.textContent = w;
+      document.body.appendChild(s);
+      const v = s.getBoundingClientRect().width;
+      s.remove();
+      return v;
+    };
+    // Sandbox path: the batch sits in one RTL line, where unisolated neutrals at the edges
+    // of «(1.25em).» join the Latin runs of its neighbours
+    const profile = { ...extractStyleProfile(host), needsDomSandbox: true };
+    const words = ['الدقيقةِ', 'لذا', 'OpenType', 'HarfBuzz،', '(1.25em).'];
+    const widths = createBrowserMeasurer().measureBatch(words, profile);
+    host.remove();
+    return words.map((w) => [dom(w), widths.get(w)]);
+  }, measurerModule);
+
+  for (const [dom, measured] of result) expect(Math.abs(measured - dom)).toBeLessThan(0.3);
+});

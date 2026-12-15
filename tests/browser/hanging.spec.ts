@@ -22,7 +22,8 @@ async function sweep(
   page: import('@playwright/test').Page,
   mode: 'c-dom' | 'single-dom',
   wrapperCss: string,
-  options: Record<string, unknown> = {}
+  options: Record<string, unknown> = {},
+  text = TEXT
 ): Promise<Row[]> {
   await page.goto('/');
   return page.evaluate(
@@ -99,7 +100,7 @@ async function sweep(
     },
     {
       observerPath: `/@fs${process.cwd()}/src/render/observer.ts`,
-      text: TEXT,
+      text,
       mode,
       wrapperCss,
       options,
@@ -127,6 +128,26 @@ for (const mode of ['c-dom', 'single-dom'] as const) {
     expect(hung).toBeGreaterThan(rows.length);
   });
 }
+
+// Latin words between Arabic ones: lines end in a left-to-right word next to lines whose stop
+// hangs, and `Knuth–Plass` offers the browser a break after its dash.
+const MIXED =
+  'وفي بيئة الويب تتجاور العربية مع مصطلحات مثل خوارزمية Knuth–Plass وجداول OpenType ومحرك HarfBuzz، ومع رموز مثل U+0640 وأرقام القياس (1.25em). لذا يقيس المحرك كل عنصر، ويعاير الفروق بين المتصفحات كي يستقر السطر.';
+
+test('c-dom: lines ending in a Latin word reach the edge, and words never break at a dash', async ({
+  page,
+}) => {
+  const rows = await sweep(page, 'c-dom', 'padding: 0 30px; width: max-content', {}, MIXED);
+  let hung = 0;
+  for (const row of rows) {
+    expect(row.rendered, row.key).toBe(row.solver);
+    hung += row.hung;
+    for (const [hang, past] of row.ends) {
+      expect(Math.abs(past - hang), `${row.key} end ${hang}/${past}`).toBeLessThan(2.5);
+    }
+  }
+  expect(hung).toBeGreaterThan(0);
+});
 
 test('hanging stays inside the nearest clip, and can be turned off', async ({ page }) => {
   const clipped = await sweep(page, 'c-dom', 'overflow: hidden; width: max-content');

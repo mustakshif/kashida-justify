@@ -7,8 +7,13 @@ describe('hangable punctuation', () => {
   it('finds line-edge stops, commas and quotes', () => {
     expect(hangableRuns('مساحتها،')).toEqual({ lead: '', trail: '،' });
     expect(hangableRuns('«الكشيدة')).toEqual({ lead: '«', trail: '' });
-    expect(hangableRuns('عمارة.»')).toEqual({ lead: '', trail: '.»' });
-    expect(hangableRuns('(2025).')).toEqual({ lead: '(', trail: ').' });
+  });
+
+  it('hangs only the outermost of two marks at an edge', () => {
+    expect(hangableRuns('عمارة.»')).toEqual({ lead: '', trail: '»' });
+    expect(hangableRuns('العين»،')).toEqual({ lead: '', trail: '،' });
+    expect(hangableRuns('«(الكشيدة')).toEqual({ lead: '«', trail: '' });
+    expect(hangableRuns('(2025).')).toEqual({ lead: '(', trail: '.' });
   });
 
   it('leaves wide marks, punctuation-only tokens and Latin edges alone', () => {

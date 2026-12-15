@@ -14,6 +14,18 @@ export interface LayerOptions {
   disablePointerEvents: boolean;
   /** Re-apply original `id` attributes (only one layer may own element identity) */
   keepIds: boolean;
+  /** The layer is never copied or read aloud, so it may hold invisible bidi marks */
+  bidiMarks?: boolean;
+}
+
+const RLM = '\u200F';
+const LAST_LETTER_OR_NUMBER_RE = /[\p{L}\p{N}](?=[^\p{L}\p{N}]*$)/u;
+const ARABIC_LETTER_RE = /(?=\p{Script=Arabic})\p{L}/u;
+
+/** Whether `raw` ends in a left-to-right or number run (Latin, digits), not an Arabic letter. */
+function endsOutsideArabic(raw: string): boolean {
+  const m = LAST_LETTER_OR_NUMBER_RE.exec(raw);
+  return m !== null && !ARABIC_LETTER_RE.test(m[0]);
 }
 
 function cloneAtomic(info: AtomicInfo, keepIds: boolean): Element {
@@ -65,12 +77,32 @@ export function hangBox(lines: LineLayout[]): HangBox {
  * piece: an empty box after the inter-word space would be laid out at the end of the
  * previous line (Chromium). The end pad is empty and sits before the space.
  */
-function hangPad(px: number, side: 'start' | 'end', content?: Node): HTMLElement {
+function hangPad(px: number, side: 'start' | 'end', content?: Node | string): HTMLElement {
   const span = document.createElement('span');
   span.setAttribute('data-kashida-hang', side);
   if (side === 'start') span.style.marginInlineStart = `${px.toFixed(2)}px`;
   else span.style.marginInlineEnd = `${px.toFixed(2)}px`;
-  if (content) span.appendChild(content);
+  if (content) span.append(content);
+  return span;
+}
+
+const NON_WORD_CHAR_RE = /[^\p{L}\p{M}\p{N}]/u;
+
+/**
+ * Whether the browser may break inside this piece of a word: after a hyphen or dash
+ * (`Knuth–Plass`), a slash, and the like. The first and last character of the word do not
+ * count (a break there is the space's). Errs toward true; the wrapper is harmless.
+ */
+function breaksInside(text: string, first: boolean, last: boolean): boolean {
+  const inner = text.slice(first ? 1 : 0, last ? -1 : undefined);
+  return NON_WORD_CHAR_RE.test(inner);
+}
+
+/** Lines break only between words, as laid out: no wrap opportunity inside the word. */
+function noWrap(leaf: Node): HTMLElement {
+  const span = document.createElement('span');
+  span.style.whiteSpace = 'nowrap';
+  span.appendChild(leaf);
   return span;
 }
 
@@ -89,7 +121,9 @@ function buildWordItems(
   const items: RenderableItem[] = [];
   const push = (leaf: Node, idx: number) =>
     items.push({
-      leaf,
+      leaf: frags[idx]!.atomic || !breaksInside(frags[idx]!.text, idx === 0, idx === frags.length - 1)
+        ? leaf
+        : noWrap(leaf),
       ancestors: frags[idx]!.ancestors,
       spaceBefore: idx === 0 && spaceBefore,
     });
@@ -98,8 +132,12 @@ function buildWordItems(
       items[0].leaf = hangPad(startPad, 'start', items[0].leaf);
     }
     if (endPad > 0.005) {
+      // An empty box after a left-to-right word stays beside that word in bidi reordering,
+      // inside the line rather than at its end (both engines). A right-to-left mark puts it
+      // at the end; only the visual layer may hold one (WebKit copies it).
+      const mark = layer.bidiMarks && endsOutsideArabic(raw) ? RLM : undefined;
       items.push({
-        leaf: hangPad(endPad, 'end'),
+        leaf: hangPad(endPad, 'end', mark),
         ancestors: frags[frags.length - 1]!.ancestors,
         spaceBefore: false,
       });
@@ -217,7 +255,9 @@ export function renderLines(
           (nextOpt ? nextOpt.deltaWidth : 0) +
           (box.start > 0 ? box.start - (nextLine.hangStart ?? 0) : 0);
         if (
-          line.stretchedLineWidth + spaceWidth + nextWordTotalW <=
+          line.stretchedLineWidth +
+            (line.words[line.words.length - 1]?.spaceAfter ?? spaceWidth) +
+            nextWordTotalW <=
           targetWidth + 1
         ) {
           isEarlyBreak = true;
