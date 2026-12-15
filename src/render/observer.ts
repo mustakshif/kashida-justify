@@ -153,7 +153,8 @@ interface Renderer {
     spaceWidth: number,
     targetWidth: number,
     tokens: TokenMetadata[],
-    hostWordSpacing: number
+    hostWordSpacing: number,
+    deferInteractive?: boolean
   ): void;
   destroy(): void;
 }
@@ -177,6 +178,10 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
   let hostWordSpacing = 0;
   let hangRoom: HangRoom = { start: 0, end: 0 };
   let needsPrepare = true;
+  // The pending layout comes from a width change alone (the interactive layer may wait), or
+  // from anything else (fonts, options, an explicit call: both layers are rendered at once)
+  let pendingResize = false;
+  let pendingFull = false;
   // Sampled in prepare() before the renderer is created
   let lineClamped = false;
   let destroyed = false;
@@ -255,6 +260,7 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
   /** Phase 3: pure layout, then DOM writes. */
   function commit(): void {
     if (destroyed || !prepared) return;
+    const hadRenderer = renderer !== null;
     if (!renderer) {
       renderer =
         mode === 'single-dom' || lineClamped
@@ -265,15 +271,26 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
     lastWidth = targetWidth;
     stale = false;
     lastLines = layoutParagraph(prepared, targetWidth, options, hangRoom);
-    renderer.render(lastLines, prepared.spaceWidth, targetWidth, tokens, hostWordSpacing);
+    const deferInteractive = hadRenderer && pendingResize && !pendingFull;
+    pendingResize = pendingFull = false;
+    renderer.render(
+      lastLines,
+      prepared.spaceWidth,
+      targetWidth,
+      tokens,
+      hostWordSpacing,
+      deferInteractive
+    );
     options?.onLayout?.(lastLines);
   }
 
   const job: LayoutJob = { prepare, measure, commit };
 
   /** Lays out now unless the paragraph is lazy and far away; then it waits for the viewport. */
-  function requestLayout(knownWidth: number | null): void {
+  function requestLayout(knownWidth: number | null, resizeOnly = false): void {
     if (destroyed) return;
+    if (resizeOnly) pendingResize = true;
+    else pendingFull = true;
     if (!near) {
       stale = true;
       return;
@@ -291,12 +308,14 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
 
   function relayout(): void {
     if (destroyed) return;
+    pendingFull = true;
     runLayoutBatch([[job, null]]);
   }
 
   function reprepare(): void {
     if (destroyed) return;
     needsPrepare = true;
+    pendingFull = true;
     runLayoutBatch([[job, null]]);
   }
 
@@ -308,10 +327,11 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
         // Responsive font sizes (media queries, clamp()/vw) change the cached word widths,
         // sometimes without changing the width; the height change still reports here.
         needsPrepare = true;
-      } else if (Math.abs(width - lastWidth) <= 0.5) {
+        requestLayout(width);
         return;
       }
-      requestLayout(width);
+      if (Math.abs(width - lastWidth) <= 0.5) return;
+      requestLayout(width, true);
     });
 
   function rootFontChanged(): boolean {
@@ -328,7 +348,10 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
     observeIntersection(el, (isNear) => {
       if (destroyed) return;
       near = isNear;
-      if (isNear && (!renderer || stale)) scheduleLayout(job, null);
+      if (isNear && (!renderer || stale)) {
+        pendingFull = true;
+        scheduleLayout(job, null);
+      }
     });
   // Without IntersectionObserver a lazy paragraph behaves like an eager one
   if (lazy && !observingIntersection) near = true;
@@ -387,6 +410,7 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
       mode = nextMode;
     }
     needsPrepare = true;
+    pendingFull = true;
     if (!near) {
       stale = true;
       return;

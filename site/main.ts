@@ -90,8 +90,11 @@ function options(): JustifyOptions {
     hangingPunctuation: state.hanging,
     alternateFeatures: state.pairing.alternates,
     maxAlternatesPerLine: state.pairing.alternates ? 1 : undefined,
-    // The page drives width changes itself (below), so it can time every relayout
-    observeResize: false,
+    // Width changes go through the library's own ResizeObserver; this marks when its frame's
+    // work ends, so the page can time it (below)
+    onLayout: () => {
+      lastCommit = performance.now();
+    },
   };
 }
 
@@ -121,23 +124,38 @@ const liveWidth = document.getElementById('liveWidth')!;
 const liveMs = document.getElementById('liveMs')!;
 const firstAr = document.querySelector<HTMLElement>('.ar')!;
 
-/** Runs a synchronous relayout of the whole page and reports how long it took. */
-function timed(run: () => void): void {
-  const t0 = performance.now();
-  run();
-  const ms = performance.now() - t0;
+function showFigures(ms: number): void {
   liveWidth.textContent = `${Math.round(firstAr.getBoundingClientRect().width)} px`;
   // Plain CSS modes: the browser sets the text, there is nothing of ours to time
   liveMs.textContent = controllers.length ? `${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms` : '— ms';
 }
 
+/** Runs a synchronous relayout of the whole page and reports how long it took. */
+function timed(run: () => void): void {
+  const t0 = performance.now();
+  run();
+  showFigures(performance.now() - t0);
+}
+
+// When the last paragraph was committed (set from onLayout)
+let lastCommit = 0;
 let lastWidth = 0;
+// Created before the library's shared ResizeObserver (the first justify() waits for fonts),
+// so on a width change this one runs first, and the frame it requests runs just before the
+// library's relayout of every paragraph in that next frame.
 new ResizeObserver(() => {
   const w = firstAr.getBoundingClientRect().width;
-  // Our own relayouts change the height; only a new width needs one
+  // Our own relayouts change the height; only a new width counts
   if (Math.abs(w - lastWidth) < 0.5) return;
   lastWidth = w;
-  timed(() => controllers.forEach((c) => c.relayout()));
+  if (!controllers.length) return showFigures(0);
+  requestAnimationFrame(() => {
+    const start = performance.now();
+    // A task after this frame: the library's frame callback has run by then
+    setTimeout(() => {
+      if (lastCommit > start) showFigures(lastCommit - start);
+    });
+  });
 }).observe(firstAr);
 
 function unmount(): void {

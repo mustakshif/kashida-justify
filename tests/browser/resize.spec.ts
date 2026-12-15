@@ -46,3 +46,84 @@ test('re-measures when the font size changes but the width does not', async ({ p
   expect(r.live).toBe(r.fresh);
   expect(Math.abs(r.liveSpace - r.freshSpace)).toBeLessThan(0.01);
 });
+
+test('during a resize the interactive layer waits for the width to settle, unless touched', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const r = await page.evaluate(
+    async ({ observerPath, sample }) => {
+      const { justify } = await import(observerPath);
+      const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
+      const frames = () =>
+        new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(res, 20))));
+      const p = document.createElement('p');
+      p.dir = 'rtl';
+      p.style.cssText = 'width:360px;font:20px/1.9 serif';
+      p.textContent = sample;
+      document.body.prepend(p);
+      const ctrl = justify(p, { lazy: false });
+      await frames();
+      const visual = p.querySelector('[data-kashida-visual]') as HTMLElement;
+      const interactive = p.querySelector('[data-kashida-interactive]') as HTMLElement;
+      // Words per rendered line, read from the layer's own text
+      const breaks = (layer: HTMLElement) => {
+        const counts: number[] = [];
+        let lastMid: number | null = null;
+        const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+        for (let n; (n = walker.nextNode() as Text | null); ) {
+          for (const m of n.data.matchAll(/[^ ]+/g)) {
+            const range = document.createRange();
+            range.setStart(n, m.index!);
+            range.setEnd(n, m.index! + m[0].length);
+            const rect = range.getBoundingClientRect();
+            const mid = rect.top + rect.height / 2;
+            if (lastMid === null || Math.abs(mid - lastMid) > 12) counts.push(0);
+            counts[counts.length - 1]!++;
+            lastMid = mid;
+          }
+        }
+        return counts.join(',');
+      };
+      const solver = () => ctrl.getLastLayout().map((l: any) => l.words.length).join(',');
+
+      // A width change seen by the ResizeObserver: the visual layer follows at once
+      const before = interactive.innerHTML;
+      p.style.width = '300px';
+      await frames();
+      const resized = {
+        visual: breaks(visual) === solver(),
+        interactiveWaits: interactive.innerHTML === before,
+        clipped: interactive.style.overflow === 'clip',
+      };
+      await wait(250);
+      const settled = {
+        interactive: breaks(interactive) === solver(),
+        unclipped: interactive.style.overflow === '',
+      };
+
+      // Pressing on the paragraph renders a waiting interactive layer before hit-testing
+      p.style.width = '340px';
+      await frames();
+      const waiting = interactive.innerHTML;
+      interactive.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      const pressed = interactive.innerHTML !== waiting && breaks(interactive) === solver();
+
+      // An explicit relayout renders both layers at once
+      await wait(250);
+      p.style.width = '280px';
+      const prior = interactive.innerHTML;
+      ctrl.relayout();
+      const explicit = interactive.innerHTML !== prior && breaks(interactive) === solver();
+
+      ctrl.destroy();
+      p.remove();
+      return { resized, settled, pressed, explicit };
+    },
+    { observerPath: `/@fs${process.cwd()}/src/render/observer.ts`, sample: SAMPLE }
+  );
+  expect(r.resized).toEqual({ visual: true, interactiveWaits: true, clipped: true });
+  expect(r.settled).toEqual({ interactive: true, unclipped: true });
+  expect(r.pressed).toBe(true);
+  expect(r.explicit).toBe(true);
+});

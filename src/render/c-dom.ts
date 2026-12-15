@@ -8,10 +8,22 @@ export interface CDomRenderer {
     spaceWidth: number,
     targetWidth: number,
     tokens: TokenMetadata[],
-    hostWordSpacing: number
+    hostWordSpacing: number,
+    /** Render the visual layer now and the interactive layer once the width settles */
+    deferInteractive?: boolean
   ): void;
   destroy(): void;
 }
+
+/**
+ * How long the width must stay put before a deferred interactive layer is rendered. Its text
+ * never changes with the width, only its spacers, so during a resize it can wait; that halves
+ * the text the browser reshapes per frame and leaves the accessibility tree alone.
+ */
+export const INTERACTIVE_SETTLE_MS = 150;
+
+/** Interactions that hit-test or place a caret in the interactive layer: it must be current. */
+const FLUSH_EVENTS = ['pointerdown', 'selectstart', 'focusin', 'contextmenu'] as const;
 
 const STYLE_ELEMENT_ATTR = 'data-kashida-styles';
 
@@ -109,38 +121,70 @@ export function createCDomRenderer(
   rootSpan.appendChild(interactiveEl);
   hostEl.replaceChildren(rootSpan);
 
+  /** The interactive layer's render, waiting for the width to settle (null: up to date). */
+  let pendingInteractive: (() => void) | null = null;
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function flushInteractive(): void {
+    if (settleTimer !== null) clearTimeout(settleTimer);
+    settleTimer = null;
+    const run = pendingInteractive;
+    pendingInteractive = null;
+    run?.();
+  }
+
+  for (const type of FLUSH_EVENTS) hostEl.addEventListener(type, flushInteractive, true);
+
   function render(
     lines: LineLayout[],
     spaceWidth: number,
     targetWidth: number,
     tokens: TokenMetadata[],
     // Read by the caller in the batched read phase, so rendering never forces a style recalc
-    hostWordSpacing: number
+    hostWordSpacing: number,
+    deferInteractive = false
   ): void {
     // Widen both layers into the room punctuation hangs into (see hangBox)
     const box = hangBox(lines);
     visualEl.style.marginInlineStart = box.start > 0 ? `${(-box.start).toFixed(2)}px` : '';
     visualEl.style.marginInlineEnd = box.end > 0 ? `${(-box.end).toFixed(2)}px` : '';
-    interactiveEl.style.insetInlineStart = `${(-box.start).toFixed(2)}px`;
-    interactiveEl.style.insetInlineEnd = `${(-box.end).toFixed(2)}px`;
     const visualFrag = document.createDocumentFragment();
-    const interactiveFrag = document.createDocumentFragment();
     renderLines(visualFrag, lines, spaceWidth, targetWidth, tokens, {
       kind: 'visual',
       disablePointerEvents: true,
       keepIds: false,
       bidiMarks: true,
     }, hostWordSpacing, box);
-    renderLines(interactiveFrag, lines, spaceWidth, targetWidth, tokens, {
-      kind: 'interactive',
-      disablePointerEvents: false,
-      keepIds: true,
-    }, hostWordSpacing, box);
     visualEl.replaceChildren(visualFrag);
-    interactiveEl.replaceChildren(interactiveFrag);
+
+    pendingInteractive = () => {
+      interactiveEl.style.insetInlineStart = `${(-box.start).toFixed(2)}px`;
+      interactiveEl.style.insetInlineEnd = `${(-box.end).toFixed(2)}px`;
+      interactiveEl.style.overflow = '';
+      const interactiveFrag = document.createDocumentFragment();
+      renderLines(interactiveFrag, lines, spaceWidth, targetWidth, tokens, {
+        kind: 'interactive',
+        disablePointerEvents: false,
+        keepIds: true,
+      }, hostWordSpacing, box);
+      interactiveEl.replaceChildren(interactiveFrag);
+    };
+    if (!deferInteractive) {
+      flushInteractive();
+      return;
+    }
+    // The old lines rewrap at the new width and may run past the paragraph: keep them inside
+    // so they never add scrollable overflow while they wait
+    interactiveEl.style.overflow = 'clip';
+    if (settleTimer !== null) clearTimeout(settleTimer);
+    settleTimer = setTimeout(flushInteractive, INTERACTIVE_SETTLE_MS);
   }
 
   function destroy(): void {
+    if (settleTimer !== null) clearTimeout(settleTimer);
+    settleTimer = null;
+    pendingInteractive = null;
+    for (const type of FLUSH_EVENTS) hostEl.removeEventListener(type, flushInteractive, true);
     hostEl.innerHTML = originalHTML;
   }
 
