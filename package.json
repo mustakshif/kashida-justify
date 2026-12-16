@@ -40,7 +40,9 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "dev": "vite playground",
@@ -51,7 +53,8 @@
     "test:watch": "vitest",
     "test:browser": "playwright test",
     "check:package": "publint && attw --pack . --profile node16",
-    "build:extension": "node scripts/build-extension.mjs"
+    "build:extension": "node scripts/build-extension.mjs",
+    "prepublishOnly": "pnpm build && pnpm test && pnpm check:package"
   },
   "keywords": [
     "arabic",
@@ -63,6 +66,15 @@
     "rtl"
   ],
   "license": "MIT",
+  "author": "Kai W.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mustakshif/kashida-justify.git"
+  },
+  "homepage": "https://github.com/mustakshif/kashida-justify#readme",
+  "bugs": {
+    "url": "https://github.com/mustakshif/kashida-justify/issues"
+  },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.6",
     "@playwright/test": "^1.50.0",

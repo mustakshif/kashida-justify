@@ -4,7 +4,7 @@
  * and character-variant UI names, and checks Arabic glyph coverage via `cmap`.
  * Supports TTF/OTF, TTC (first face or a chosen index) and WOFF 1.0. WOFF2 is not supported.
  *
- * Playground-only: the library itself never sniffs or enables features (AGENTS.md rule 6).
+ * Playground-only: the library itself never sniffs or enables features.
  */
 
 export interface FontFeature {

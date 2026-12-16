@@ -1,29 +1,211 @@
-# kashida-justify
+<div align="center">
+  <a href="https://mustakshif.github.io/kashida-justify/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mustakshif/kashida-justify/main/site/public/favicon-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mustakshif/kashida-justify/main/site/public/logo.svg" />
+      <img src="https://raw.githubusercontent.com/mustakshif/kashida-justify/main/site/public/logo.svg" alt="kashida-justify logo" width="84" height="84" />
+    </picture>
+  </a>
 
-零运行时依赖的Web端阿拉伯语Kashida（Tatweel）全局两端对齐引擎。
+  <h1>kashida-justify</h1>
 
-现代浏览器全部缺席原生`text-justify: kashida`，对阿拉伯语开启`text-align: justify`时只会粗暴拉大词间空格，在版面中撕开刺眼的白色裂谷。`kashida-justify`结合`@chenglou/pretext`的预测量缓存思想与`aidenybai/fast-justify`的Knuth-Plass段落动态规划算法，将弹性从词间空格移入符合Naskh书法优先级的词内连笔槽位，并通过`C-DOM`双层内联对齐架构实现**选区零`U+0640`污染、页内搜索全平台兼容、屏幕阅读器连续自然朗读**。
+  <p>
+    <strong>Zero-dependency, DOM-clean Arabic Kashida justification for the web.</strong><br />
+    Powered by a word-internal elastic Knuth–Plass line breaker and a dual-layer <code>C-DOM</code> renderer.
+  </p>
 
-## 核心特性
+  <p>
+    <a href="https://mustakshif.github.io/kashida-justify/">Live Specimen</a> ·
+    <a href="#installation--usage">Installation</a> ·
+    <a href="#options-reference-justifyoptions">Options</a> ·
+    <a href="#browser-extension-in-development">Browser Extension</a>
+  </p>
+</div>
 
-- **正统Naskh槽位规则**：自动识别双连与右连字母簇、吸附组合音标（Tashkeel）、严守`لا`强制连字禁区与词内优先级矩阵。
-- **双通道零回流预测量**：常规字体走离屏Canvas极速测宽；开启`font-feature-settings`等OpenType特性时自动切入`contain`隔离DOM沙盒单次批量标定，内置单调递增守卫保护花饰字形。
-- **词内弹性Knuth-Plass求解**：整段全局优化换行点与延伸分配，热路径纯算术查表（`<0.3ms`/段），丝滑响应容器拖拽缩放。
-- **C-DOM无损交互体验**：底层`aria-hidden`视觉`<p>`负责原生光栅化与行内富文本样式继承，顶层`color: transparent`纯净原文`<p>`通过纯内联`margin-inline-end`精准对齐词框——鼠标复制、右键搜词、系统取词、跨浏览器`Ctrl+F`与VoiceOver朗读全程零污染、零硬换行停顿。
+Modern browsers lack native `text-justify: kashida`, so `text-align: justify` on Arabic text only stretches inter-word spaces and leaves jarring white rivers. `kashida-justify` shifts line slack into orthographically valid intra-word cursive connections (`U+0640` Tatweel and optional OpenType alternates) while keeping selection, copy/paste, find-in-page, and screen readers untouched.
 
-## 规划API
+---
 
-```ts
-import { justify } from 'kashida-justify';
+## Features
 
-const controller = justify(document.querySelector('p.arabic-article')!, {
-  mode: 'c-dom',           // 默认双层零污染模式，可选 'single-dom'
-  maxTatweelsPerWord: 3,
-  maxGentleSpaceRatio: 1.22,
-});
+- **Global Knuth–Plass Line Breaking**: Optimizes line breaks across the entire paragraph with TeX-style fitness classes, adjacency demerits, and short-last-line demerits. Supports both `compact` (tight word packing) and `expansive` (classical book-like breathy strokes with adjacent-word spread penalties) stretch styles.
+- **Orthographic Naskh Slot Rules**: Respects Arabic cursive joining rules, protects mandatory *Lam–Alef* (`لا`) ligatures and leading `ال`, places `U+0640` strictly after combining diacritics (*Tashkeel*), and caps per-word elongation by `em` width (`maxKashidaWidth`) so narrow- and wide-Tatweel fonts stretch consistently.
+- **DOM-Clean `C-DOM` Rendering**: Separates the visual layer (`aria-hidden="true"`, `inert`) from a transparent, pure-inline interactive layer (`color: transparent`, `margin-inline-end` spacers). Text selection, clipboard copy, `Ctrl+F`/`Cmd+F` search, screen-reader flow, and rich inline elements (`<a>`, `<strong>`, `<code>`, `<br>`, atomic nodes) remain intact. Automatically falls back to `single-dom` (with `copy`/`dragstart` Tatweel stripping) for `line-clamp` containers.
+- **Clip-Aware Hanging Punctuation**: Optically hangs stops, commas, colons, and outer quotes/brackets past the measure edges (`hangingPunctuation: true` by default), clamped to the nearest clipping ancestor or viewport so nothing is clipped or triggers scrollbars.
+- **Explicit OpenType Alternates**: Optionally pass `alternateFeatures` (e.g. `['jalt', 'cswh', 'salt']`) to test per-word calligraphic alternates with a line-end priority quota (`maxAlternatesPerLine`). Never sniffs or guesses unlisted font features.
+- **Dual-Channel Text Measurement**: Uses an offscreen 2D Canvas fast path for standard styles and automatically switches to a `contain: layout style paint` DOM sandbox when OpenType features, variable axes, or cross-engine WebKit calibration require it.
+- **Batched & Lazy Scheduling**: Shared `ResizeObserver` + `IntersectionObserver` (`lazy: true`), three-phase read/measure/commit batching, deferred interactive-layer updates during live resizes, and SSR-safe module imports.
 
-// 卸载并还原原始 DOM
-// controller.destroy();
+---
+
+## Installation & Usage
+
+### 1. Zero-JS / CDN (`auto.global.js` + `data-kashida`)
+
+Drop a single `<script>` tag and mark Arabic paragraphs with `data-kashida`:
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/kashida-justify@0.1.0/dist/auto.global.js" defer></script>
+
+<p dir="rtl" lang="ar" data-kashida data-kashida-stretch="expansive">
+  تتميز الخطوط العربية بجمال اتصال حروفها وانسيابها على السطر…
+</p>
 ```
 
-详细架构设计与分阶段实施路线见[PLAN.md](./PLAN.md)。
+Available `data-kashida-*` attributes:
+- `data-kashida-mode`: `"c-dom"` | `"single-dom"`
+- `data-kashida-stretch`: `"compact"` | `"expansive"`
+- `data-kashida-hanging`: `"true"` | `"false"` (or empty attribute for `true`)
+- `data-kashida-max-width`: number in `em` (e.g. `"1.5"`)
+- `data-kashida-max-tatweels`: integer hard cap per word
+- `data-kashida-max-space-ratio`: number (default `"1.22"`)
+- `data-kashida-alternates`: comma- or space-separated OpenType tags (e.g. `"jalt cswh"`)
+- `data-kashida-max-alternates`: integer per line (default `"1"`)
+- `data-kashida-lazy`: `"true"` | `"false"`
+
+*(When imported via bundler, `import { autoJustify } from 'kashida-justify/auto'` exposes programmatic control over selector scanning and `MutationObserver` updates.)*
+
+### 2. ESM / Bundler (`justify`, `justifyAll`)
+
+```bash
+npm install kashida-justify
+# or
+pnpm add kashida-justify
+```
+
+```ts
+import { justify, justifyAll } from 'kashida-justify';
+
+// Single paragraph
+const controller = justify(document.querySelector('p[dir="rtl"]')!, {
+  stretchStyle: 'expansive',
+  hangingPunctuation: true,
+});
+
+// Update options dynamically, or clean up and restore original DOM
+controller.update({ stretchStyle: 'compact' });
+// controller.destroy();
+
+// Batch-justify all matching elements in a shared layout frame
+const controllers = justifyAll('article p[dir="rtl"]', { lazy: true });
+```
+
+`justify` also implements `update(options)` on its returned `JustifyController`, making it directly usable as a **Svelte Action**:
+
+```svelte
+<p dir="rtl" use:justify={{ stretchStyle: 'expansive' }}>…</p>
+```
+
+### 3. Web Component (`kashida-justify/element`)
+
+For React, Vue, Angular, Markdown/MDX, or any framework that owns its light-DOM children, `<kashida-text>` renders the justified output inside its Shadow DOM without mutating your framework's DOM tree:
+
+```ts
+import 'kashida-justify/element';
+```
+
+```html
+<kashida-text dir="rtl" lang="ar" stretch="expansive" alternates="jalt cswh">
+  تتميز الخطوط العربية بجمال اتصال حروفها وانسيابها على السطر…
+</kashida-text>
+```
+
+Supports the same declarative attributes without the `data-kashida-` prefix (`mode`, `stretch`, `hanging`, `max-width`, `max-tatweels`, `max-space-ratio`, `alternates`, `max-alternates`, `lazy`). Inherited typography properties (`font`, `color`, `line-height`, `direction`) cascade into the shadow root; style the inner container via `kashida-text::part(text)`.
+
+### 4. Low-Level / Headless Primitives
+
+For Canvas, SVG, PDF, or Node/Worker pipelines, the library exports SSR-safe headless primitives:
+
+```ts
+import {
+  prepareParagraph,
+  layoutParagraph,
+  findBestKashidaSlot,
+  injectTatweels,
+} from 'kashida-justify';
+```
+
+---
+
+## Options Reference (`JustifyOptions`)
+
+| Option | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `mode` | `'c-dom' \| 'single-dom'` | `'c-dom'` | Two-layer DOM (`c-dom`) or lightweight single layer (`single-dom`). |
+| `stretchStyle` | `'compact' \| 'expansive'` | `'compact'` | Tight word packing vs. ~13% kashida breathing room per line. |
+| `hangingPunctuation` | `boolean` | `true` | Clip-aware optical hanging punctuation at line edges. |
+| `maxKashidaWidth` | `number` | `1.25` (`2` in `expansive`) | Maximum per-word elongation via `U+0640` in `em`. |
+| `maxTatweelsPerWord` | `number` | derived (16 / 26, max 40) | Hard upper bound on `U+0640` characters generated per word. |
+| `maxGentleSpaceRatio` | `number` | `1.22` | Space multiplier threshold before cubic badness penalties apply. |
+| `alternateFeatures` | `string \| string[]` | `undefined` | Explicit OpenType feature tags (e.g. `['jalt', 'cswh']`) to try per word. |
+| `maxAlternatesPerLine` | `number` | `1` | Maximum words per line allowed to use an `alternateFeatures` variant. |
+| `observeResize` | `boolean` | `true` | Attach shared `ResizeObserver` to re-layout on container resize. |
+| `lazy` | `boolean` | `false` | Defer measurement/layout for paragraphs outside ±1 viewport height. |
+| `onLayout` | `(lines: LineLayout[]) => void` | `undefined` | Callback invoked after each layout pass. |
+
+---
+
+## Browser Extension (In Development)
+
+> **Status:** In active development—not yet published to the Chrome Web Store or Firefox Add-ons. You can build and load it locally to try it out.
+
+The `extension/` directory provides a Manifest V3 browser extension for Chrome, Edge, and Firefox that lets users enable `kashida-justify` per origin on any Arabic website.
+
+### Extension Features & Controls
+- **Per-site opt-in toggle**: Enable or disable justification for the current site's origin.
+- **Options in the popup**:
+  - **Two layers (clean copy)** (`c-dom` vs. `single-dom`)
+  - **Expansive stretch** (`expansive` vs. `compact`)
+  - **Hanging punctuation**
+  - **Also take over flush-right paragraphs** (`includeStart`, taking over `text-align: start/right` paragraphs in addition to `justify`)
+- **Privacy-first permissions**: Uses `storage`, `scripting`, `activeTab`, and `optional_host_permissions` (`http://*/*`, `https://*/*`). Host permissions are requested only when you switch a site on (or optionally click **Allow on all sites** in the popup).
+
+### Building & Loading Unpacked
+
+```bash
+pnpm install
+pnpm build:extension
+```
+
+This generates two unpacked extension folders:
+- **Chrome / Edge / Chromium**: Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/dist/chrome`.
+- **Firefox**: Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, and select `extension/dist/firefox/manifest.json`.
+
+---
+
+## Notes & Caveats
+
+- **Event listeners**: In `c-dom` mode, inline children (`<a>`, `<strong>`, etc.) are cloned into the interactive layer. Attach click or custom handlers to the host paragraph via event delegation rather than directly to child nodes before calling `justify()`.
+- **External DOM mutations**: Call `controller.destroy()` before mutating a justified paragraph's DOM externally, or wrap dynamic framework-managed content in `<kashida-text>`.
+- **Directionality**: Always ensure Arabic paragraphs carry `dir="rtl"` (or CSS `direction: rtl`).
+
+---
+
+## Development
+
+```bash
+pnpm install          # Install dependencies
+pnpm site             # Start the interactive specimen site
+pnpm dev              # Start the developer diagnostic playground
+pnpm test             # Run Vitest unit tests
+pnpm test:browser     # Run Playwright browser E2E tests (Chromium & WebKit)
+pnpm build            # Type-check and build ESM, CJS, IIFE, and .d.ts bundles
+pnpm check:package    # Validate package exports with publint and attw
+pnpm build:extension  # Build Chrome & Firefox browser extensions
+```
+
+---
+
+## Acknowledgements
+
+`kashida-justify` is a clean-room implementation inspired by:
+
+- [@chenglou/pretext](https://github.com/chenglou/pretext) — two-phase offscreen measurement and pure-arithmetic layout separation
+- [aidenybai/fast-justify](https://github.com/aidenybai/fast-justify) & Knuth–Plass (1981) — bringing global Knuth–Plass paragraph breaking to the web
+- [W3C ALREQ](https://www.w3.org/TR/alreq/) & Khaled Hosny / Alif Type (`raqim-kashida`) — Arabic Kashida justification principles and Naskh priority rules
+
+---
+
+## License
+
+[MIT](./LICENSE)
