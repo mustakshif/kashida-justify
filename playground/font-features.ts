@@ -13,6 +13,8 @@ export interface FontFeature {
   uiName: string | null;
   /** Reachable from the `arab` script's language systems */
   arabic: boolean;
+  /** Has GSUB lookups reachable from the `arab` script: it can change Arabic glyphs */
+  arabicGsub: boolean;
   tables: Array<'GSUB' | 'GPOS'>;
 }
 
@@ -232,12 +234,14 @@ export async function inspectFont(buffer: ArrayBuffer, faceIndex = 0): Promise<F
         uiName = names.get(view.getUint16(feature + paramsOffset + 2)) ?? null;
       }
       const existing = byTag.get(tag);
+      const arabicGsub = tableTag === 'GSUB' && arabic.has(i);
       if (existing) {
         existing.arabic ||= arabic.has(i);
+        existing.arabicGsub ||= arabicGsub;
         existing.uiName ??= uiName;
         if (!existing.tables.includes(tableTag)) existing.tables.push(tableTag);
       } else {
-        byTag.set(tag, { tag, uiName, arabic: arabic.has(i), tables: [tableTag] });
+        byTag.set(tag, { tag, uiName, arabic: arabic.has(i), arabicGsub, tables: [tableTag] });
       }
     }
   }

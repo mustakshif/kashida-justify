@@ -49,10 +49,12 @@ const sources = new Map<string, FontSource>(FONT_CATALOG.map((src) => [src.key, 
 const cDomTarget = document.getElementById('cDomTarget')!;
 const singleDomTarget = document.getElementById('singleDomTarget')!;
 const nativeTarget = document.getElementById('nativeTarget')!;
+const rightTarget = document.getElementById('rightTarget')!;
 
 const cDomStats = document.getElementById('cDomStats')!;
 const singleDomStats = document.getElementById('singleDomStats')!;
 const nativeStats = document.getElementById('nativeStats')!;
+const rightStats = document.getElementById('rightStats')!;
 const channelBadge = document.getElementById('channelBadge')!;
 
 const widthSlider = document.getElementById('widthSlider') as HTMLInputElement;
@@ -142,6 +144,7 @@ function updateStats(): void {
   singleDomStats.textContent = formatControllerStats(singleDomCtrl);
   const nativeLineCount = countRenderedLines(nativeTarget);
   nativeStats.textContent = `${nativeLineCount} lines`;
+  rightStats.textContent = `${countRenderedLines(rightTarget)} lines`;
 
   const prof = extractStyleProfile(cDomTarget);
   channelBadge.textContent = prof.needsDomSandbox
@@ -217,13 +220,15 @@ function populateFeatureOptions(inspection: FontInspection | null): void {
 /**
  * Fills the alternateFeatures menu with GSUB features usable as width-gaining alternate
  * candidates: jalt / cswh / swsh / salt first (in that order), then stylistic sets and
- * character variants. Returns true when the selected value had to change.
+ * character variants. Only features the `arab` script reaches can change Arabic text
+ * (Google Sans registers jalt for Latin and other scripts alone). Returns true when the
+ * selected value had to change.
  */
 function populateAlternateOptions(inspection: FontInspection | null): boolean {
   const prev = alternateSelect.value;
   alternateSelect.innerHTML = '';
   addOption(alternateSelect, '', 'Off');
-  const gsub = (inspection?.features ?? []).filter((f) => f.tables.includes('GSUB'));
+  const gsub = (inspection?.features ?? []).filter((f) => f.arabicGsub);
   const ordered = [
     ...ALTERNATE_CANDIDATE_TAGS.map((t) => gsub.find((f) => f.tag === t)).filter(
       (f): f is FontFeature => !!f
@@ -250,7 +255,7 @@ function describeInspection(src: FontSource, inspection: FontInspection): string
   }
   if (!inspection.hasArabic) parts.push('note: no Arabic glyphs, so text falls back to another font');
   const candidates = ALTERNATE_CANDIDATE_TAGS.filter((t) =>
-    inspection.features.some((f) => f.tag === t)
+    inspection.features.some((f) => f.tag === t && f.arabicGsub)
   );
   parts.push(candidates.length ? `alternate candidates: ${candidates.join(', ')}` : 'no jalt/cswh/swsh/salt');
   return parts.join(' · ');
@@ -309,7 +314,7 @@ function resolveFeatureSetting(): string {
 function applyTypographyStyles(): void {
   const src = currentSource();
   const feat = resolveFeatureSetting();
-  for (const el of [cDomTarget, singleDomTarget, nativeTarget]) {
+  for (const el of [cDomTarget, singleDomTarget, nativeTarget, rightTarget]) {
     el.style.fontFamily = src.cssFamily;
     el.style.fontFeatureSettings = feat;
   }
@@ -323,6 +328,7 @@ function mountAll(): void {
   cDomTarget.innerHTML = html;
   singleDomTarget.innerHTML = html;
   nativeTarget.innerHTML = html;
+  rightTarget.innerHTML = html;
 
   applyTypographyStyles();
 
@@ -356,6 +362,7 @@ function applyWidth(): void {
   cDomTarget.style.width = w;
   singleDomTarget.style.width = w;
   nativeTarget.style.width = w;
+  rightTarget.style.width = w;
   cDomCtrl?.relayout();
   singleDomCtrl?.relayout();
   updateStats();
