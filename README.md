@@ -47,7 +47,7 @@ Drop a single `<script>` tag and mark Arabic paragraphs with `data-kashida`:
 ```html
 <script src="https://cdn.jsdelivr.net/npm/kashida-justify@0.1.0/dist/auto.global.js" defer></script>
 
-<p dir="rtl" lang="ar" data-kashida data-kashida-stretch="expansive">
+<p dir="rtl" lang="ar" data-kashida>
   تتميز الخطوط العربية بجمال اتصال حروفها وانسيابها على السطر…
 </p>
 ```
@@ -76,14 +76,11 @@ pnpm add kashida-justify
 ```ts
 import { justify, justifyAll } from 'kashida-justify';
 
-// Single paragraph
-const controller = justify(document.querySelector('p[dir="rtl"]')!, {
-  stretchStyle: 'expansive',
-  hangingPunctuation: true,
-});
+// Single paragraph (defaults to stretchStyle: 'compact' and hangingPunctuation: true)
+const controller = justify(document.querySelector('p[dir="rtl"]')!);
 
 // Update options dynamically, or clean up and restore original DOM
-controller.update({ stretchStyle: 'compact' });
+controller.update({ maxKashidaWidth: 1.5 });
 // controller.destroy();
 
 // Batch-justify all matching elements in a shared layout frame
@@ -93,7 +90,7 @@ const controllers = justifyAll('article p[dir="rtl"]', { lazy: true });
 `justify` also implements `update(options)` on its returned `JustifyController`, making it directly usable as a **Svelte Action**:
 
 ```svelte
-<p dir="rtl" use:justify={{ stretchStyle: 'expansive' }}>…</p>
+<p dir="rtl" use:justify={{ lazy: true }}>…</p>
 ```
 
 ### 3. Web Component (`kashida-justify/element`)
