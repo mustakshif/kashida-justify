@@ -28,7 +28,7 @@ Modern browsers lack native `text-justify: kashida`, so `text-align: justify` on
 
 ## Features
 
-- **Global Knuth–Plass Line Breaking**: Optimizes line breaks across the entire paragraph with TeX-style fitness classes, adjacency demerits, and short-last-line demerits. Supports both `compact` (tight word packing) and `expansive` (classical book-like breathy strokes with adjacent-word spread penalties) stretch styles.
+- **Global Knuth–Plass Line Breaking**: Optimizes line breaks across the entire paragraph with TeX-style fitness classes, adjacency demerits, and short-last-line demerits. Offers two stretch styles: `compact` for restrained, near-invisible prose justification, and `expansive` for visible, staggered calligraphic rhythm.
 - **Orthographic Naskh Slot Rules**: Respects Arabic cursive joining rules, protects mandatory *Lam–Alef* (`لا`) ligatures and leading `ال`, places `U+0640` strictly after combining diacritics (*Tashkeel*), and caps per-word elongation by `em` width (`maxKashidaWidth`) so narrow- and wide-Tatweel fonts stretch consistently.
 - **DOM-Clean `C-DOM` Rendering**: Separates the visual layer (`aria-hidden="true"`, `inert`) from a transparent, pure-inline interactive layer (`color: transparent`, `margin-inline-end` spacers). Text selection, clipboard copy, `Ctrl+F`/`Cmd+F` search, screen-reader flow, and rich inline elements (`<a>`, `<strong>`, `<code>`, `<br>`, atomic nodes) remain intact. Automatically falls back to `single-dom` (with `copy`/`dragstart` Tatweel stripping) for `line-clamp` containers.
 - **Clip-Aware Hanging Punctuation**: Optically hangs stops, commas, colons, and outer quotes/brackets past the measure edges (`hangingPunctuation: true` by default), clamped to the nearest clipping ancestor or viewport so nothing is clipped or triggers scrollbars.
@@ -132,16 +132,21 @@ import {
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `mode` | `'c-dom' \| 'single-dom'` | `'c-dom'` | Two-layer DOM (`c-dom`) or lightweight single layer (`single-dom`). |
-| `stretchStyle` | `'compact' \| 'expansive'` | `'compact'` | Tight word packing vs. ~13% kashida breathing room per line. |
+| `stretchStyle` | `'compact' \| 'expansive'` | `'compact'` | Restrained prose packing (`'compact'`) vs. ~13% per-line elongation budget for visible calligraphic rhythm (`'expansive'`). |
 | `hangingPunctuation` | `boolean` | `true` | Clip-aware optical hanging punctuation at line edges. |
 | `maxKashidaWidth` | `number` | `1.25` (`2` in `expansive`) | Maximum per-word elongation via `U+0640` in `em`. |
 | `maxTatweelsPerWord` | `number` | derived (16 / 26, max 40) | Hard upper bound on `U+0640` characters generated per word. |
 | `maxGentleSpaceRatio` | `number` | `1.22` | Space multiplier threshold before cubic badness penalties apply. |
 | `alternateFeatures` | `string \| string[]` | `undefined` | Explicit OpenType feature tags (e.g. `['jalt', 'cswh']`) to try per word. |
 | `maxAlternatesPerLine` | `number` | `1` | Maximum words per line allowed to use an `alternateFeatures` variant. |
-| `observeResize` | `boolean` | `true` | Attach shared `ResizeObserver` to re-layout on container resize. |
+| `observeResize` | `boolean` | `true` | Attach shared `ResizeObserver` to re-layout on width changes. |
 | `lazy` | `boolean` | `false` | Defer measurement/layout for paragraphs outside ±1 viewport height. |
 | `onLayout` | `(lines: LineLayout[]) => void` | `undefined` | Callback invoked after each layout pass. |
+
+### Choosing a `stretchStyle`
+
+- **`compact` (default)** — Follows the restrained tradition of Arabic prose manuscripts and hot-metal book typesetting, where good justification stays unobtrusive. Lines pack naturally and kashida absorbs only the small remainder that would otherwise widen inter-word spaces. Use this for body copy, news, documentation, mixed bidi text, and any geometric sans-serif typeface (such as Cairo, IBM Plex Sans Arabic, or Noto Sans Arabic).
+- **`expansive`** — Reserves ~13% of each line's measure for longer, staggered elongations (defaulting `maxKashidaWidth` to `2em` and penalizing adjacent stretched words), typically adding a few lines to the paragraph. Rather than mimicking standard prose books, it evokes the deliberate, slow-paced horizontal rhythm of Quranic calligraphy, rubricated epigraphs, and editorial display blocks. Reach for it on pull quotes, lead-ins, narrow multi-column layouts where tight packing causes jarring density swings, or specimen and cultural pages—paired with a calligraphic Naskh or Ruqʿah typeface (such as Amiri or Scheherazade New) and `alternateFeatures` (`jalt`/`cswh`) where the font provides them. Avoid it on flat geometric sans-serifs, where long horizontal bars visually split words in two.
 
 ---
 
