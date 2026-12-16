@@ -2,6 +2,16 @@
    Paper and ink, plus two marks: jade (ink green) for kashida-justify, rubric (vermilion)
    for plain CSS alignment. */
 
+/* IBM Plex Sans Arabic from IBM's own package: the Google Fonts subset drops salt and
+   ss01-ss06, and with them the geometric kaf the Geometric pairing sets as an alternate */
+@font-face { font-family: 'IBM Plex Sans Arabic'; src: url('https://cdn.jsdelivr.net/npm/@ibm/plex-sans-arabic@1.1.0/fonts/complete/woff2/IBMPlexSansArabic-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'IBM Plex Sans Arabic'; src: url('https://cdn.jsdelivr.net/npm/@ibm/plex-sans-arabic@1.1.0/fonts/complete/woff2/IBMPlexSansArabic-SemiBold.woff2') format('woff2'); font-weight: 600; font-display: swap; }
+
+/* The Year of Handicrafts (Iwantype) is not on Google Fonts */
+@font-face { font-family: 'theyearofhandicrafts'; src: url('https://cdn.jsdelivr.net/gh/mokhtarbsaid/rare-arabic-fonts/theyearofhandicrafts/theyearofhandicrafts-regular.otf') format('opentype'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'theyearofhandicrafts'; src: url('https://cdn.jsdelivr.net/gh/mokhtarbsaid/rare-arabic-fonts/theyearofhandicrafts/theyearofhandicrafts-semibold.otf') format('opentype'); font-weight: 500; font-display: swap; }
+@font-face { font-family: 'theyearofhandicrafts'; src: url('https://cdn.jsdelivr.net/gh/mokhtarbsaid/rare-arabic-fonts/theyearofhandicrafts/theyearofhandicrafts-bold.otf') format('opentype'); font-weight: 700; font-display: swap; }
+
 :root {
   color-scheme: light;
   --paper: #faf8f4;
@@ -263,6 +273,14 @@ body { position: relative; }
   text-decoration-color: var(--jade) !important;
   text-underline-offset: 0.5em;
 }
+/* Marked alternates: the library sets each one as a span with font-feature-settings in the
+   visual layer; the whole word is tinted, since the alternate may be any of its letters */
+.mark-alts :is(.ar, .title h1) [data-kashida-visual] span[style*='font-feature-settings'] {
+  background: color-mix(in srgb, var(--jade) 20%, transparent);
+  border-radius: 0.2em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
 /* Selection in ink, not the library's default blue */
 :is(.ar, .title h1) [data-kashida-interactive]::selection,
 :is(.ar, .title h1) [data-kashida-interactive] *::selection,
@@ -342,7 +360,9 @@ body { position: relative; }
    through under plain CSS */
 .native .note[data-kashida-only] > span:last-child,
 .native span[data-kashida-only],
-.native :is(.note, span)[data-kashida-only] .kw { text-decoration: line-through 1px var(--hair); }
+.native :is(.note, span)[data-kashida-only] .kw:not([data-pairing]) { text-decoration: line-through 1px var(--hair); }
+/* The pairing words stay live under plain CSS: they set the face for every mode */
+.native span[data-kashida-only] .kw[data-pairing] { text-decoration: none; }
 .native .note[data-kashida-only] b { color: var(--note); }
 
 /* Only the selection proof floats now */

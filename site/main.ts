@@ -39,14 +39,16 @@ const PAIRINGS: Pairing[] = [
     alternates: ['jalt', 'cswh', 'salt'],
   },
   {
-    key: 'editorial',
-    label: 'Modern Editorial',
-    arName: 'Noto Naskh Arabic',
+    key: 'handicrafts',
+    label: 'The Year of Handicrafts',
+    arName: 'The Year of Handicrafts',
     latinName: 'Source Serif 4',
-    ar: "'Noto Naskh Arabic', 'Source Serif 4', serif",
+    ar: "'theyearofhandicrafts', 'Source Serif 4', serif",
     latin: "'Source Serif 4', Georgia, serif",
     size: 19,
     lineHeight: 2.1,
+    // ss01 reshapes final and kaf strokes; salt adds those of ain and meem; ss02 is ain and meem alone
+    alternates: ['ss01', 'salt', 'ss02'],
   },
   {
     key: 'geometric',
@@ -57,6 +59,9 @@ const PAIRINGS: Pairing[] = [
     latin: "'IBM Plex Sans', system-ui, sans-serif",
     size: 18,
     lineHeight: 2,
+    // ss06: the geometric kaf of the logo, far wider than the default one. Google Fonts strips
+    // it from its Arabic subset, so this face loads IBM's own build (style.css)
+    alternates: ['ss06'],
   },
 ];
 
@@ -69,6 +74,7 @@ const paragraphs = [...document.querySelectorAll<HTMLElement>('.title h1, .ar')]
 const body = document.getElementById('body')!;
 const pairingBtns = [...document.querySelectorAll<HTMLButtonElement>('[data-pairing]')];
 const hangingBtn = document.getElementById('hanging') as HTMLButtonElement;
+const altsBtn = document.getElementById('markAlts') as HTMLButtonElement;
 const xrayBtn = document.getElementById('xray') as HTMLButtonElement;
 const modeBtns = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')];
 
@@ -79,6 +85,7 @@ const state = {
   native: false,
   hanging: true,
   xray: false,
+  markAlts: false,
 };
 
 let controllers: JustifyController[] = [];
@@ -277,6 +284,7 @@ for (const btn of pairingBtns) {
     state.pairing = next;
     pairingBtns.forEach((b) => b.setAttribute('aria-checked', String(b === btn)));
     applyPairing();
+    syncAltsBtn();
     renderCode();
     void mount();
   });
@@ -302,6 +310,7 @@ for (const btn of modeBtns) {
         : (b.dataset.title ?? '');
     }
     root.classList.toggle('xray', state.xray && !state.native);
+    syncAltsBtn();
     if (state.native) {
       if (!wasNative) void mount();
     } else if (wasNative) void mount();
@@ -357,6 +366,26 @@ xrayBtn.addEventListener('click', () => {
   state.xray = !state.xray;
   xrayBtn.setAttribute('aria-checked', String(state.xray));
   root.classList.toggle('xray', state.xray && !state.native);
+});
+
+/* ── Marking alternates: tint the words the layout set in an alternate ── */
+
+/** Usable only where the library picks alternates: a kashida mode and a face that has them. */
+function syncAltsBtn(): void {
+  const usable = !state.native && !!state.pairing.alternates;
+  altsBtn.disabled = !usable;
+  altsBtn.title = usable
+    ? ''
+    : state.native
+      ? 'Acts on kashida-justify: choose compact or expansive'
+      : `${state.pairing.arName} is set with Kashida alone`;
+  root.classList.toggle('mark-alts', state.markAlts && usable);
+}
+
+altsBtn.addEventListener('click', () => {
+  state.markAlts = !state.markAlts;
+  altsBtn.setAttribute('aria-checked', String(state.markAlts));
+  syncAltsBtn();
 });
 
 /* ── Selection proof: what the clipboard would get ─────── */
@@ -474,6 +503,7 @@ document.getElementById('themeToggle')!.addEventListener('click', () => {
 /* ── Start ──────────────────────────────────────────────── */
 
 applyPairing();
+syncAltsBtn();
 setMeasure(Math.min(460, Math.floor(body.clientWidth)));
 renderCode();
 void mount();
