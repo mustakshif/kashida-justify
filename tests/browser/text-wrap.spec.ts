@@ -16,6 +16,7 @@ for (const mode of ['c-dom', 'single-dom'] as const) {
         const { justify } = await import(observerPath);
         const out: string[] = [];
         for (const wrap of ['pretty', 'balance']) {
+          if (!CSS.supports('text-wrap', wrap)) continue;
           for (const width of [230, 300, 370]) {
             const p = document.createElement('p');
             p.dir = 'rtl';

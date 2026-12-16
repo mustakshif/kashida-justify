@@ -40,7 +40,8 @@ test('the extension takes over justified Arabic paragraphs only, follows the pag
           .sort();
 
       const site = startSiteJustifier(document, { mode: 'c-dom', stretchStyle: 'compact', hangingPunctuation: true, includeStart: false });
-      await wait(50);
+      document.getElementById('cleared')!.scrollIntoView();
+      await wait(150);
       const initial = { taken: taken(), count: site.count };
 
       // Added later, and an existing paragraph growing into a qualifying one
