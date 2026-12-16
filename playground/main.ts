@@ -56,7 +56,6 @@ const nativeStats = document.getElementById('nativeStats')!;
 const channelBadge = document.getElementById('channelBadge')!;
 
 const widthSlider = document.getElementById('widthSlider') as HTMLInputElement;
-const grid = document.querySelector('.grid') as HTMLElement;
 const widthValue = document.getElementById('widthValue')!;
 const fontSelect = document.getElementById('fontSelect') as HTMLSelectElement;
 const sampleSelect = document.getElementById(
@@ -73,7 +72,10 @@ const kashidaSlider = document.getElementById(
 ) as HTMLInputElement;
 const kashidaValue = document.getElementById('kashidaValue')!;
 const xrayToggle = document.getElementById('xrayToggle') as HTMLInputElement;
-const stretchSelect = document.getElementById('stretchSelect') as HTMLSelectElement;
+const stretchButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>('#stretchSwitch [data-stretch]')
+);
+let stretchStyle: 'compact' | 'expansive' = 'compact';
 const alternateSelect = document.getElementById(
   'alternateSelect'
 ) as HTMLSelectElement;
@@ -127,24 +129,24 @@ function formatControllerStats(ctrl: JustifyController | null): string {
   const alternateTotal = Array.from(alternateByTag.values()).reduce((a, b) => a + b, 0);
   const breakdown =
     alternateByTag.size > 1
-      ? `（${Array.from(alternateByTag, ([t, n]) => `${t} ${n}`).join('，')}）`
+      ? ` (${Array.from(alternateByTag, ([t, n]) => `${t} ${n}`).join(', ')})`
       : alternateByTag.size === 1
-        ? `（${Array.from(alternateByTag.keys())[0]}）`
+        ? ` (${Array.from(alternateByTag.keys())[0]})`
         : '';
-  const alternates = alternateSelect.value ? ` · ${alternateTotal} 变体${breakdown}` : '';
-  return `${lines.length} 行 · ${stretchedWords} 词延伸${alternates} · 最大词距 ${maxRatio.toFixed(2)}×`;
+  const alternates = alternateSelect.value ? ` · ${alternateTotal} alternate${alternateTotal === 1 ? '' : 's'}${breakdown}` : '';
+  return `${lines.length} lines · ${stretchedWords} words stretched${alternates} · max word space ${maxRatio.toFixed(2)}×`;
 }
 
 function updateStats(): void {
   cDomStats.textContent = formatControllerStats(cDomCtrl);
   singleDomStats.textContent = formatControllerStats(singleDomCtrl);
   const nativeLineCount = countRenderedLines(nativeTarget);
-  nativeStats.textContent = `${nativeLineCount} 行`;
+  nativeStats.textContent = `${nativeLineCount} lines`;
 
   const prof = extractStyleProfile(cDomTarget);
   channelBadge.textContent = prof.needsDomSandbox
-    ? `测宽通道: DOM Sandbox (${prof.fontFeatureSettings})`
-    : '测宽通道: Offscreen Canvas';
+    ? `Measured in: DOM sandbox (${prof.fontFeatureSettings})`
+    : 'Measured in: offscreen Canvas';
 }
 
 function currentSource(): FontSource {
@@ -162,11 +164,11 @@ function buildFontSelect(locals: FontSource[]): void {
   const current = fontSelect.value || 'system';
   fontSelect.innerHTML = '';
   const groups: Array<[string, FontSource[]]> = [
-    ['系统', FONT_CATALOG.filter((s) => s.group === 'system')],
-    ['网络字体（Google Fonts）', FONT_CATALOG.filter((s) => s.group === 'web')],
+    ['System', FONT_CATALOG.filter((s) => s.group === 'system')],
+    ['Web fonts (Google Fonts)', FONT_CATALOG.filter((s) => s.group === 'web')],
   ];
   if (locals.length > 0) {
-    groups.push([`本地字体（${locals.length}款含阿拉伯字形）`, locals]);
+    groups.push([`Local fonts (${locals.length} with Arabic glyphs)`, locals]);
   }
   for (const [label, list] of groups) {
     const group = document.createElement('optgroup');
@@ -186,13 +188,13 @@ function featureLabel(f: FontFeature): string {
 function populateFeatureOptions(inspection: FontInspection | null): void {
   const prev = featureSelect.value;
   featureSelect.innerHTML = '';
-  addOption(featureSelect, 'normal', 'normal（字体默认）');
+  addOption(featureSelect, 'normal', 'normal (font default)');
 
   if (inspection) {
     const offerable = inspection.features.filter((f) => !ALWAYS_ON.has(f.tag));
     for (const [label, list] of [
-      ['阿拉伯文', offerable.filter((f) => f.arabic)],
-      ['其他文字', offerable.filter((f) => !f.arabic)],
+      ['Arabic', offerable.filter((f) => f.arabic)],
+      ['Other scripts', offerable.filter((f) => !f.arabic)],
     ] as const) {
       if (list.length === 0) continue;
       const group = document.createElement('optgroup');
@@ -205,12 +207,11 @@ function populateFeatureOptions(inspection: FontInspection | null): void {
       addOption(featureSelect, `"${f.tag}" 1`, `${f.tag} · ${f.label}`);
     }
   }
-  addOption(featureSelect, 'custom', '自定义 font-feature-settings…');
+  addOption(featureSelect, 'custom', 'Custom font-feature-settings…');
 
   const values = Array.from(featureSelect.options).map((o) => o.value);
   featureSelect.value = values.includes(prev) ? prev : 'normal';
-  customFeatureInput.style.display =
-    featureSelect.value === 'custom' ? 'inline-block' : 'none';
+  customFeatureInput.disabled = featureSelect.value !== 'custom';
 }
 
 /**
@@ -221,7 +222,7 @@ function populateFeatureOptions(inspection: FontInspection | null): void {
 function populateAlternateOptions(inspection: FontInspection | null): boolean {
   const prev = alternateSelect.value;
   alternateSelect.innerHTML = '';
-  addOption(alternateSelect, '', '关闭');
+  addOption(alternateSelect, '', 'Off');
   const gsub = (inspection?.features ?? []).filter((f) => f.tables.includes('GSUB'));
   const ordered = [
     ...ALTERNATE_CANDIDATE_TAGS.map((t) => gsub.find((f) => f.tag === t)).filter(
@@ -232,7 +233,7 @@ function populateAlternateOptions(inspection: FontInspection | null): boolean {
   // Spec priority jalt > cswh > swsh: offered as one ordered list when 2+ are present
   const priority = ['jalt', 'cswh', 'swsh'].filter((t) => gsub.some((f) => f.tag === t));
   if (priority.length >= 2) {
-    addOption(alternateSelect, priority.join(','), `按优先级：${priority.join(' → ')}`);
+    addOption(alternateSelect, priority.join(','), `By priority: ${priority.join(' → ')}`);
   }
   for (const f of ordered) addOption(alternateSelect, f.tag, featureLabel(f));
   const values = Array.from(alternateSelect.options).map((o) => o.value);
@@ -243,15 +244,15 @@ function populateAlternateOptions(inspection: FontInspection | null): boolean {
 function describeInspection(src: FontSource, inspection: FontInspection): string {
   const total = inspection.features.length;
   const arabic = inspection.features.filter((f) => f.arabic).length;
-  const parts = [`${src.label}：${total}个OpenType特性（作用于阿拉伯文${arabic}个）`];
+  const parts = [`${src.label}: ${total} OpenType features (${arabic} for Arabic)`];
   if (inspection.aat) {
-    parts.push(total === 0 ? 'AAT字体（morx），没有OpenType特性表' : '同时含AAT（morx）排版表');
+    parts.push(total === 0 ? 'AAT font (morx), no OpenType feature tables' : 'also has AAT (morx) tables');
   }
-  if (!inspection.hasArabic) parts.push('注意：字体本身不含阿拉伯字形，将回退到其他字体');
+  if (!inspection.hasArabic) parts.push('note: no Arabic glyphs, so text falls back to another font');
   const candidates = ALTERNATE_CANDIDATE_TAGS.filter((t) =>
     inspection.features.some((f) => f.tag === t)
   );
-  parts.push(candidates.length ? `变体候选：${candidates.join(', ')}` : '无jalt/cswh/swsh/salt');
+  parts.push(candidates.length ? `alternate candidates: ${candidates.join(', ')}` : 'no jalt/cswh/swsh/salt');
   return parts.join(' · ');
 }
 
@@ -270,10 +271,10 @@ function onFontChange(): void {
 
   if (src.group === 'system') {
     fontStatus.textContent =
-      '系统回退字体栈：没有可读取的字体文件。读取本地字体后可选择Geeza Pro等查看其特性。';
+      'System fallback stack: no font file to read. Load local fonts to pick Geeza Pro and others and inspect their features.';
     return;
   }
-  fontStatus.textContent = `正在读取 ${src.label} 的字体文件…`;
+  fontStatus.textContent = `Reading the font file for ${src.label}…`;
 
   void (async () => {
     try {
@@ -287,12 +288,12 @@ function onFontChange(): void {
       const alternateChanged = populateAlternateOptions(inspection);
       fontStatus.textContent = inspection
         ? describeInspection(src, inspection)
-        : `${src.label}：无法读取字体文件`;
+        : `${src.label}: the font file could not be read`;
       if (alternateChanged) mountAll();
       updateStats();
     } catch (err) {
       if (token !== fontToken) return;
-      fontStatus.textContent = `${src.label} 加载失败：${(err as Error).message}`;
+      fontStatus.textContent = `${src.label} failed to load: ${(err as Error).message}`;
     }
   })();
 }
@@ -331,7 +332,6 @@ function mountAll(): void {
   const alternateFeatures = alternateSelect.value
     ? alternateSelect.value.split(',')
     : undefined;
-  const stretchStyle = stretchSelect.value as 'compact' | 'expansive';
   cDomCtrl = justify(cDomTarget, {
     mode: 'c-dom',
     stretchStyle,
@@ -356,13 +356,29 @@ function applyWidth(): void {
   cDomTarget.style.width = w;
   singleDomTarget.style.width = w;
   nativeTarget.style.width = w;
-  grid.style.setProperty('--para-width', w);
   cDomCtrl?.relayout();
   singleDomCtrl?.relayout();
   updateStats();
 }
 
 widthSlider.addEventListener('input', applyWidth);
+
+// The measure can run to the full page width: the slider's ceiling follows the page
+const specimens = document.querySelector('.specimens') as HTMLElement;
+function syncWidthMax(): void {
+  const max = Math.floor(specimens.clientWidth);
+  if (String(max) === widthSlider.max) return;
+  widthSlider.max = String(max);
+  if (Number(widthSlider.value) > max || widthSlider.dataset.atMax === 'true') {
+    widthSlider.value = String(max);
+    applyWidth();
+  }
+}
+widthSlider.addEventListener('input', () => {
+  widthSlider.dataset.atMax = String(widthSlider.value === widthSlider.max);
+});
+new ResizeObserver(syncWidthMax).observe(specimens);
+syncWidthMax();
 
 fontSelect.addEventListener('change', () => {
   onFontChange();
@@ -378,28 +394,27 @@ alternateSelect.addEventListener('change', mountAll);
 if (localFontsSupported()) {
   localFontsBtn.addEventListener('click', async () => {
     localFontsBtn.disabled = true;
-    fontStatus.textContent = '正在读取本地字体（浏览器会请求权限）…';
+    fontStatus.textContent = 'Reading local fonts (the browser will ask for permission)…';
     try {
       const locals = await loadLocalArabicFonts();
       for (const src of locals) sources.set(src.key, src);
       buildFontSelect(locals);
-      fontStatus.textContent = `找到${locals.length}款含阿拉伯字形的本地字体，已加入字体菜单。`;
+      fontStatus.textContent = `Found ${locals.length} local fonts with Arabic glyphs; added to the font menu.`;
     } catch (err) {
-      fontStatus.textContent = `读取本地字体失败：${(err as Error).message}`;
+      fontStatus.textContent = `Could not read local fonts: ${(err as Error).message}`;
     } finally {
       localFontsBtn.disabled = false;
     }
   });
 } else {
   localFontsBtn.disabled = true;
-  localFontsBtn.title = '当前浏览器不支持Local Font Access API（需Chromium 103+）';
+  localFontsBtn.title = 'This browser does not support the Local Font Access API (needs Chromium 103+)';
 }
 
 sampleSelect.addEventListener('change', mountAll);
 
 featureSelect.addEventListener('change', () => {
-  customFeatureInput.style.display =
-    featureSelect.value === 'custom' ? 'inline-block' : 'none';
+  customFeatureInput.disabled = featureSelect.value !== 'custom';
   applyTypographyStyles();
   cDomCtrl?.reprepare();
   singleDomCtrl?.reprepare();
@@ -415,9 +430,24 @@ customFeatureInput.addEventListener('input', () => {
 
 kashidaSlider.addEventListener('input', mountAll);
 // Each style has its own per-word default; start the slider there
-stretchSelect.addEventListener('change', () => {
-  kashidaSlider.value = stretchSelect.value === 'expansive' ? '2' : '1.25';
+function setStretch(next: 'compact' | 'expansive'): void {
+  if (next === stretchStyle) return;
+  stretchStyle = next;
+  for (const b of stretchButtons) b.setAttribute('aria-checked', String(b.dataset.stretch === next));
+  kashidaSlider.value = next === 'expansive' ? '2' : '1.25';
   mountAll();
+}
+for (const b of stretchButtons) {
+  b.addEventListener('click', () => setStretch(b.dataset.stretch as 'compact' | 'expansive'));
+}
+// C and E switch the stretch style, as on the showcase
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  const t = e.target as HTMLElement;
+  if (t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
+  const key = e.key.toLowerCase();
+  if (key === 'c') setStretch('compact');
+  else if (key === 'e') setStretch('expansive');
 });
 
 xrayToggle.addEventListener('change', () => {

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,279 +7,361 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Cairo:wght@400;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Cairo:wght@400;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap"
     rel="stylesheet"
   />
   <style>
+    /* Same paper, ink and two marks as the showcase (site/): jade for kashida-justify,
+       rubric for plain CSS alignment */
     :root {
       color-scheme: light dark;
-      --bg: #fafafa;
-      --card: #ffffff;
-      --border: #e4e4e7;
-      --fg: #18181b;
-      --muted: #71717a;
-      --accent: #2563eb;
-      --badge-bg: #f4f4f5;
+      --paper: #faf8f4;
+      --ink: #161514;
+      --hair: #8a847c;
+      --note: #6b665e;
+      --rule: #e4dfd6;
+      --tint: #f2eee7;
+      --rubric: #b83a2d;
+      --jade: #14734a;
+      --ui: 'IBM Plex Sans', system-ui, sans-serif;
+      --mono: 'IBM Plex Mono', ui-monospace, monospace;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #09090b;
-        --card: #18181b;
-        --border: #27272a;
-        --fg: #f4f4f5;
-        --muted: #a1a1aa;
-        --accent: #60a5fa;
-        --badge-bg: #27272a;
+        --paper: #121210;
+        --ink: #eae6df;
+        --note: #9a948a;
+        --rule: #35332f;
+        --tint: #1b1a17;
+        --rubric: #f2846f;
+        --jade: #3fb882;
       }
     }
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 24px;
-      font-family: system-ui, -apple-system, sans-serif;
-      background: var(--bg);
-      color: var(--fg);
+      background: var(--paper);
+      color: var(--ink);
+      font: 400 13px/1.5 var(--ui);
+      -webkit-font-smoothing: antialiased;
     }
-    .container {
-      max-width: 1320px;
-      margin: 0 auto;
-      display: grid;
-      gap: 18px;
+    .page { max-width: 1120px; margin: 0 auto; padding: 0 24px 64px; }
+
+    .bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 56px;
+      font: 500 14px/20px var(--mono);
     }
+    .bar span { color: var(--note); font-weight: 400; }
+
+    /* ── Controls: a fixed grid, so no control moves or resizes when a font name,
+       a readout or the custom feature field changes ── */
     .controls {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 14px 18px;
-      padding: 14px 16px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      font-size: 13px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 18px 28px;
+      padding: 20px 0 18px;
+      border-block: 1px solid var(--rule);
     }
-    .control-group {
-      display: flex;
-      align-items: center;
-      gap: 8px;
+    .control-group { display: grid; gap: 6px; align-content: start; min-width: 0; }
+    .control-group > span:first-child {
+      font: 500 11px/16px var(--mono);
+      color: var(--note);
+      letter-spacing: 0.02em;
+    }
+    /* The control row of a cell: a fixed track list per kind */
+    .row { display: grid; align-items: center; gap: 8px; min-width: 0; }
+    .row-range { grid-template-columns: minmax(0, 1fr) 6.5ch; }
+    .row-font { grid-template-columns: minmax(0, 1fr) auto; }
+    .row-feature { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+    .row-check { grid-template-columns: auto minmax(0, 1fr); height: 30px; }
+    .readout {
+      font: 500 12px/1 var(--mono);
+      font-variant-numeric: tabular-nums;
+      text-align: end;
     }
     select,
-    input[type="text"] {
-      padding: 4px 8px;
+    input[type='text'] {
+      width: 100%;
+      min-width: 0;
+      height: 30px;
+      padding: 0 8px;
+      border: 1px solid var(--rule);
       border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--fg);
-      font-size: 12px;
+      background: var(--paper);
+      color: var(--ink);
+      font: 400 12.5px/1 var(--ui);
+      text-overflow: ellipsis;
     }
+    /* Slider: a hairline track and a vertical stroke for a thumb. The input is 30px tall
+       and the thumb 16px wide, so the hit area is far larger than what is drawn */
+    input[type='range'] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      min-width: 0;
+      height: 30px;
+      margin: 0;
+      background: none;
+      color: var(--ink);
+      cursor: ew-resize;
+    }
+    input[type='range']::-webkit-slider-runnable-track { height: 1px; background: var(--hair); }
+    input[type='range']::-moz-range-track { height: 1px; background: var(--hair); }
+    input[type='range']::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 18px;
+      margin-top: -8.5px;
+      border: 0;
+      background: linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat;
+    }
+    input[type='range']::-moz-range-thumb {
+      width: 16px;
+      height: 18px;
+      border: 0;
+      border-radius: 0;
+      background: linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat;
+    }
+    input[type='range']:hover, input[type='range']:active { color: var(--jade); }
+    input[type='range']:focus-visible { outline: none; color: var(--jade); }
+    input[type='checkbox'] { accent-color: var(--jade); margin: 0; }
     button {
-      padding: 4px 10px;
+      height: 30px;
+      padding: 0 10px;
+      border: 1px solid var(--rule);
       border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--fg);
-      font-size: 12px;
+      background: var(--tint);
+      color: var(--ink);
+      font: 400 12px/1 var(--ui);
+      white-space: nowrap;
       cursor: pointer;
     }
-    button:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
+    /* Two-way switch: equal halves, so its length never depends on the label */
+    .switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      height: 30px;
+      padding: 2px;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      background: var(--tint);
+    }
+    .switch button { height: 100%; border: 0; border-radius: 4px; background: none; color: var(--note); }
+    .switch button[aria-checked='true'] {
+      background: var(--paper);
+      color: var(--jade);
+      font-weight: 500;
+      box-shadow: 0 0 0 1px var(--rule);
+    }
+    .switch u { text-underline-offset: 2px; }
+    button:disabled, input:disabled { opacity: 0.5; cursor: not-allowed; }
+    select:focus-visible, input:focus-visible, button:focus-visible {
+      outline: 1.5px solid var(--jade);
+      outline-offset: 1px;
+    }
+    /* Status and channel: one fixed-height line, truncated rather than reflowing */
+    .controls-foot {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 16px;
+      align-items: center;
+      min-height: 20px;
     }
     .font-status {
-      flex-basis: 100%;
-      color: var(--muted);
+      color: var(--note);
       font-size: 12px;
-      min-height: 16px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    .channel-badge {
-      margin-inline-start: auto;
-      padding: 3px 8px;
-      border-radius: 999px;
-      background: var(--badge-bg);
-      color: var(--muted);
-      font-family: ui-monospace, monospace;
-      font-size: 12px;
-    }
-    .grid {
-      display: grid;
-      /* A column must hold the paragraph (border-box width set by the slider) plus the
-         panel's padding and border, or the RTL line starts get clipped. */
-      --para-width: 340px;
-      grid-template-columns: repeat(
-        auto-fit,
-        minmax(min(100%, max(310px, calc(var(--para-width) + 34px))), 1fr)
-      );
-      gap: 16px;
-      align-items: start;
-    }
-    .panel {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 16px;
-      overflow-x: auto;
-    }
+    .font-status:hover { white-space: normal; }
+    .channel-badge { font: 400 11.5px/16px var(--mono); color: var(--note); white-space: nowrap; }
+
+    /* ── Specimens: one per row, the measure between two hairlines ── */
+    .panel { padding: 36px 0 40px; border-bottom: 1px solid var(--rule); }
     .panel-header {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      margin-bottom: 12px;
-      font-size: 13px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 2px 24px;
+      margin-bottom: 22px;
     }
-    .panel-title-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 8px;
-    }
-    .panel-title {
-      font-weight: 600;
-    }
+    .panel-title-row { display: contents; }
+    .panel-title { font: 500 15px/1.4 var(--ui); }
     .panel-stats {
-      font-family: ui-monospace, monospace;
-      font-size: 12px;
-      color: var(--accent);
+      grid-row: 1 / span 2;
+      grid-column: 2;
+      align-self: start;
+      font: 400 12px/1.6 var(--mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--jade);
+      text-align: end;
     }
-    .panel-sub {
-      color: var(--muted);
-      font-size: 12px;
+    .panel-native .panel-stats { color: var(--rubric); }
+    .panel-sub { grid-column: 1; color: var(--note); font-size: 12.5px; }
+    .panel-sub::before {
+      content: '';
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      margin-inline-end: 8px;
+      border-radius: 50%;
+      background: var(--jade);
+      vertical-align: 1px;
     }
+    .panel-native .panel-sub::before { background: var(--rubric); }
+    /* The paragraph sits right, as Arabic reads; the hairlines are the measure's edges */
     .ar-box {
+      margin: 0 auto;
+      padding: 0;
       font-size: 19px;
-      line-height: 1.9;
-      border-inline: 1px dashed var(--border);
-      padding: 4px 10px;
-      margin: 0;
+      line-height: 1.95;
+      /* The measure's edges, drawn outside the box: a border would eat into the measured width */
+      box-shadow: -1px 0 0 var(--rule), 1px 0 0 var(--rule);
     }
-    .ar-box a {
-      color: var(--accent);
-      text-decoration: underline;
-      text-underline-offset: 4px;
-    }
-    .selection-bar {
-      padding: 12px 16px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      font-size: 13px;
-    }
+    .ar-box a { color: inherit; text-decoration: underline 1px var(--hair); text-underline-offset: 0.35em; }
+
+    .selection-bar { padding: 28px 0 0; }
+    .selection-bar > div:first-child { font: 500 11px/16px var(--mono); color: var(--note); }
+    .selection-bar code { font-family: var(--mono); }
     .selection-output {
-      margin-top: 6px;
-      padding: 8px 10px;
+      margin-top: 8px;
+      padding: 10px 12px;
       border-radius: 6px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      font-family: ui-monospace, monospace;
-      font-size: 12px;
-      direction: rtl;
-      min-height: 28px;
+      background: var(--tint);
+      font: 400 12px/1.6 var(--mono);
+      unicode-bidi: plaintext;
+      text-align: start;
+      min-height: 40px;
       word-break: break-word;
+    }
+
+    @media (max-width: 960px) {
+      .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 560px) {
+      .page { padding: 0 16px 48px; }
+      .controls { grid-template-columns: minmax(0, 1fr); }
+      .panel-header { grid-template-columns: minmax(0, 1fr); }
+      .panel-stats { grid-row: auto; grid-column: 1; text-align: start; }
     }
   </style>
 </head>
 <body>
-  <div class="container">
+  <div class="page">
+    <header class="bar">kashida-justify <span>Playground</span></header>
+
     <div class="controls">
       <label class="control-group">
-        <span>栏宽:</span>
-        <input id="widthSlider" type="range" min="220" max="560" value="340" />
-        <strong id="widthValue">340px</strong>
+        <span>Measure</span>
+        <span class="row row-range">
+          <input id="widthSlider" type="range" min="200" max="1072" value="420" />
+          <strong id="widthValue" class="readout">420px</strong>
+        </span>
       </label>
 
       <label class="control-group">
-        <span>字体:</span>
-        <select id="fontSelect"></select>
-        <button id="localFontsBtn" type="button">读取本地字体…</button>
+        <span>Font</span>
+        <span class="row row-font">
+          <select id="fontSelect"></select>
+          <button id="localFontsBtn" type="button">Local fonts…</button>
+        </span>
       </label>
 
       <label class="control-group">
-        <span>语料:</span>
+        <span>Sample</span>
         <select id="sampleSelect">
-          <option value="richtext">富文本（含多词链接与加粗）</option>
-          <option value="tashkeel">密集音标（Tashkeel 附着验证）</option>
-          <option value="bidi">双向混排（阿语 + Latin / 数字）</option>
-          <option value="shortRuns">双字母连写段词汇（تاريخ / جديد / قانون）</option>
+          <option value="richtext">Rich text (multi-word links, bold)</option>
+          <option value="tashkeel">Dense tashkeel (mark attachment)</option>
+          <option value="bidi">Bidi (Arabic + Latin / digits)</option>
+          <option value="shortRuns">Short joining runs (تاريخ / جديد / قانون)</option>
         </select>
       </label>
 
       <label class="control-group">
-        <span>OpenType 特性:</span>
-        <select id="featureSelect"></select>
-        <input
-          id="customFeatureInput"
-          type="text"
-          placeholder='如 "calt" 1'
-          style="width: 105px; display: none;"
-        />
+        <span>OpenType features</span>
+        <span class="row row-feature">
+          <select id="featureSelect"></select>
+          <input id="customFeatureInput" type="text" placeholder='Custom, e.g. "calt" 1' disabled />
+        </span>
       </label>
 
-      <label class="control-group" title="justify({ alternateFeatures }) — 由开发者显式指定的变体特性（按需加宽，不限词中词尾）">
-        <span>变体特性:</span>
+      <label class="control-group" title="justify({ alternateFeatures }): alternates you name explicitly, used where a wider form helps a line">
+        <span>Alternates</span>
         <select id="alternateSelect"></select>
       </label>
 
-      <label class="control-group" title="justify({ stretchStyle }) — compact：每行塞满，kashida 只补余量；expansive：每行留出约 13% 给 kashida，集中在少数词上拉长">
-        <span>拉伸风格:</span>
-        <select id="stretchSelect">
-          <option value="compact">compact（默认）</option>
-          <option value="expansive">expansive（舒展）</option>
-        </select>
-      </label>
+      <div class="control-group" title="justify({ stretchStyle }): compact fills each line and lets kashida take the rest; expansive leaves about 13% of each line for kashida, gathered on a few words">
+        <span id="stretchLabel">Stretch style</span>
+        <div id="stretchSwitch" class="switch" role="radiogroup" aria-labelledby="stretchLabel">
+          <button type="button" role="radio" data-stretch="compact" aria-checked="true" aria-keyshortcuts="C"><u>C</u>ompact</button>
+          <button type="button" role="radio" data-stretch="expansive" aria-checked="false" aria-keyshortcuts="E"><u>E</u>xpansive</button>
+        </div>
+      </div>
 
-      <label class="control-group" title="justify({ maxKashidaWidth }) — 单个词借延展符最多加宽多少（em），按实测宽度计，与字体的 U+0640 宽窄无关">
-        <span>单字最大拉伸:</span>
-        <input id="kashidaSlider" type="range" min="0" max="2.5" step="0.05" value="1.25" />
-        <strong id="kashidaValue">1.25em</strong>
+      <label class="control-group" title="justify({ maxKashidaWidth }): how much one word may widen through kashida, in em, by measured width">
+        <span>Max kashida per word</span>
+        <span class="row row-range">
+          <input id="kashidaSlider" type="range" min="0" max="2.5" step="0.05" value="1.25" />
+          <strong id="kashidaValue" class="readout">1.25em</strong>
+        </span>
       </label>
 
       <label class="control-group">
-        <input id="xrayToggle" type="checkbox" />
-        <span>X-Ray 透视双层对齐</span>
+        <span>X-Ray</span>
+        <span class="row row-check">
+          <input id="xrayToggle" type="checkbox" />
+          <span>See through the two layers</span>
+        </span>
       </label>
 
-      <span id="channelBadge" class="channel-badge">测宽通道: Canvas</span>
-      <div id="fontStatus" class="font-status"></div>
+      <div class="controls-foot">
+        <div id="fontStatus" class="font-status"></div>
+        <span id="channelBadge" class="channel-badge">Measured in: Canvas</span>
+      </div>
     </div>
 
-    <div class="grid">
-      <div class="panel">
+    <div class="specimens">
+      <section class="panel">
         <div class="panel-header">
           <div class="panel-title-row">
-            <span class="panel-title">C-DOM（默认双层零污染）</span>
+            <span class="panel-title">C-DOM (default, two layers)</span>
             <span id="cDomStats" class="panel-stats"></span>
           </div>
-          <span class="panel-sub">aria-hidden 视觉层 + 透明纯内联交互层（单链接不拆分、无墨迹重影）</span>
+          <span class="panel-sub">aria-hidden visual layer over a transparent inline layer: links stay whole, no doubled ink</span>
         </div>
         <p id="cDomTarget" class="ar-box" dir="rtl" lang="ar"></p>
-      </div>
+      </section>
 
-      <div class="panel">
+      <section class="panel">
         <div class="panel-header">
           <div class="panel-title-row">
-            <span class="panel-title">Single-DOM（单层软折行）</span>
+            <span class="panel-title">Single-DOM (one layer)</span>
             <span id="singleDomStats" class="panel-stats"></span>
           </div>
-          <span class="panel-sub">单层流式软折行 + copy/dragstart 自动剥离 U+0640</span>
+          <span class="panel-sub">One soft-wrapped layer; copy and drag strip U+0640</span>
         </div>
         <p id="singleDomTarget" class="ar-box" dir="rtl" lang="ar"></p>
-      </div>
+      </section>
 
-      <div class="panel">
+      <section class="panel panel-native">
         <div class="panel-header">
           <div class="panel-title-row">
-            <span class="panel-title">原生 CSS text-align: justify</span>
+            <span class="panel-title">Native CSS text-align: justify</span>
             <span id="nativeStats" class="panel-stats"></span>
           </div>
-          <span class="panel-sub">浏览器贪心折行 · 仅拉宽词间空格</span>
+          <span class="panel-sub">Greedy browser breaks, widened word spaces only</span>
         </div>
         <p id="nativeTarget" class="ar-box" dir="rtl" lang="ar" style="text-align: justify;"></p>
-      </div>
+      </section>
     </div>
 
     <div class="selection-bar">
-      <div><strong>实时选区读数</strong> (<code>window.getSelection().toString()</code>):</div>
-      <div id="selectionOutput" class="selection-output">在上方任意段落拖选文字以检查实际选区内容…</div>
+      <div>Live selection · <code>window.getSelection().toString()</code></div>
+      <div id="selectionOutput" class="selection-output">Select text in any paragraph above to see what the selection holds…</div>
     </div>
   </div>
 
