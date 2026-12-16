@@ -1,5 +1,13 @@
 import { ALL_SITES, DEFAULT_SITE_SETTINGS, originPattern, siteOrigin, type SiteSettings } from './settings';
-import { clearPendingEnable, completePendingEnable, notePendingEnable, readSites, writeSite } from './sites';
+import {
+  clearPendingEnable,
+  completePendingEnable,
+  notePendingEnable,
+  readPrefs,
+  readSites,
+  writePrefs,
+  writeSite,
+} from './sites';
 import { ext } from './webext';
 
 const siteEl = document.getElementById('site')!;
@@ -7,6 +15,7 @@ const enabledEl = document.getElementById('enabled') as HTMLInputElement;
 const optionsEl = document.getElementById('options') as HTMLFieldSetElement;
 const modeEl = document.getElementById('mode') as HTMLInputElement;
 const stretchStyleEl = document.getElementById('stretchStyle') as HTMLInputElement;
+const hangingEl = document.getElementById('hangingPunctuation') as HTMLInputElement;
 const includeStartEl = document.getElementById('includeStart') as HTMLInputElement;
 const statusEl = document.getElementById('status')!;
 const allowAllEl = document.getElementById('allowAll') as HTMLButtonElement;
@@ -28,12 +37,12 @@ allowAllEl.addEventListener('click', () => {
   void ext.permissions.request({ origins: ALL_SITES }).then(showAllSites);
 });
 
-function show(settings: SiteSettings | undefined): void {
-  enabledEl.checked = !!settings;
-  optionsEl.disabled = !settings;
-  const s = settings ?? DEFAULT_SITE_SETTINGS;
+/** The site switch, and the options: those keep their values whether the site is on or off. */
+function show(enabled: boolean, s: SiteSettings): void {
+  enabledEl.checked = enabled;
   modeEl.checked = s.mode === 'c-dom';
   stretchStyleEl.checked = s.stretchStyle === 'expansive';
+  hangingEl.checked = s.hangingPunctuation !== false;
   includeStartEl.checked = s.includeStart;
 }
 
@@ -41,6 +50,7 @@ function currentOptions(): SiteSettings {
   return {
     mode: modeEl.checked ? 'c-dom' : 'single-dom',
     stretchStyle: stretchStyleEl.checked ? 'expansive' : 'compact',
+    hangingPunctuation: hangingEl.checked,
     includeStart: includeStartEl.checked,
   };
 }
@@ -72,14 +82,15 @@ async function main(): Promise<void> {
   if (!origin || tabId === undefined) {
     siteEl.textContent = 'Not available on this page.';
     enabledEl.disabled = true;
-    show(undefined);
+    optionsEl.disabled = true;
+    show(false, DEFAULT_SITE_SETTINGS);
     return;
   }
   siteEl.textContent = new URL(origin).host;
   // Stored as on but its permission withdrawn in the browser's settings: it is off
   const stored = (await readSites())[origin];
   const permitted = await ext.permissions.contains({ origins: [originPattern(origin)] });
-  show(permitted ? stored : undefined);
+  show(!!stored && permitted, (await readPrefs(origin)) ?? stored ?? DEFAULT_SITE_SETTINGS);
   void refreshStatus(tabId);
 
   enabledEl.addEventListener('change', () => {
@@ -92,17 +103,15 @@ async function main(): Promise<void> {
       void ext.permissions.request({ origins: [originPattern(origin)] }).then(async (granted) => {
         if (!granted) {
           await clearPendingEnable();
-          show(undefined);
+          enabledEl.checked = false;
           return;
         }
         await completePendingEnable();
-        show(settings);
         setTimeout(() => void refreshStatus(tabId), 300);
       });
     } else {
       // The content script restores the page when it sees the site removed
       void writeSite(origin, null).then(async () => {
-        show(undefined);
         statusEl.textContent = '';
         // Give back this site's own grant; one for every site stays until withdrawn there
         if (!(await hasAllSites())) {
@@ -113,12 +122,17 @@ async function main(): Promise<void> {
   });
 
   const onOptionChange = (): void => {
-    void writeSite(origin, currentOptions()).then(() => {
+    const settings = currentOptions();
+    void writePrefs(origin, settings);
+    // While the site is off they are only remembered; while on, the page rebuilds with them
+    if (!enabledEl.checked) return;
+    void writeSite(origin, settings).then(() => {
       setTimeout(() => void refreshStatus(tabId), 300);
     });
   };
   modeEl.addEventListener('change', onOptionChange);
   stretchStyleEl.addEventListener('change', onOptionChange);
+  hangingEl.addEventListener('change', onOptionChange);
   includeStartEl.addEventListener('change', onOptionChange);
 }
 

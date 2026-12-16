@@ -20,7 +20,13 @@ const SETTLE_MS = 120;
  */
 export function startSiteJustifier(doc: Document, settings: SiteSettings): SiteJustifier {
   const controllers = new Map<HTMLElement, JustifyController>();
-  const options = { mode: settings.mode, stretchStyle: settings.stretchStyle, lazy: true } as const;
+  const options = {
+    mode: settings.mode,
+    stretchStyle: settings.stretchStyle,
+    // Settings saved before this option existed lack it: on, as by default
+    hangingPunctuation: settings.hangingPunctuation !== false,
+    lazy: true,
+  } as const;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const pending = new Set<Element>();

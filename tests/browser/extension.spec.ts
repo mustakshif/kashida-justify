@@ -39,7 +39,7 @@ test('the extension takes over justified Arabic paragraphs only, follows the pag
           .map((el) => el.id)
           .sort();
 
-      const site = startSiteJustifier(document, { mode: 'c-dom', stretchStyle: 'compact', includeStart: false });
+      const site = startSiteJustifier(document, { mode: 'c-dom', stretchStyle: 'compact', hangingPunctuation: true, includeStart: false });
       await wait(50);
       const initial = { taken: taken(), count: site.count };
 
@@ -71,7 +71,7 @@ test('the extension takes over justified Arabic paragraphs only, follows the pag
       });
 
       document.getElementById('right')!.scrollIntoView();
-      const withStart = startSiteJustifier(document, { mode: 'single-dom', stretchStyle: 'expansive', includeStart: true });
+      const withStart = startSiteJustifier(document, { mode: 'single-dom', stretchStyle: 'expansive', hangingPunctuation: false, includeStart: true });
       await wait(50);
       // Single-DOM rewrites the paragraph in place
       const startTaken = document.getElementById('right')!.innerHTML !== before.get('right');

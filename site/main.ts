@@ -14,6 +14,81 @@ interface Pairing {
   size: number;
   lineHeight: number;
   alternates?: string[];
+  /** A Google Fonts face picked in the type slip, not one of the four set pairings */
+  custom?: boolean;
+  /**
+   * false: no U+0640. Nastaʿlīq joins on a sloping baseline, so the flat tatweel never meets
+   * the letters; the hand lengthens words with its own long forms (jalt) instead.
+   */
+  tatweel?: boolean;
+}
+
+/* ── The type slip: Arabic faces from Google Fonts, grouped by hand ─────── */
+
+type Genre = 'naskh' | 'sans' | 'nastaliq';
+
+/**
+ * Optical baselines per hand: Arabic faces differ widely in apparent size at one px value,
+ * so each hand brings its own size, leading and Latin partner (all three partners are
+ * already loaded by the page).
+ */
+const GENRES: Record<Genre, Pick<Pairing, 'size' | 'lineHeight' | 'latin' | 'latinName' | 'tatweel'>> = {
+  naskh: { size: 21, lineHeight: 2.1, latin: "'Source Serif 4', Georgia, serif", latinName: 'Source Serif 4' },
+  sans: { size: 18.5, lineHeight: 2, latin: "'IBM Plex Sans', system-ui, sans-serif", latinName: 'IBM Plex Sans' },
+  nastaliq: {
+    size: 21,
+    lineHeight: 2.45,
+    latin: "'Cormorant Garamond', Georgia, serif",
+    latinName: 'Cormorant Garamond',
+    tatweel: false,
+  },
+};
+
+interface Face {
+  family: string;
+  genre: Genre;
+}
+
+/*
+ * Loaded through Google Fonts' CSS API. Its Arabic subsets keep jalt but drop salt and every
+ * ssXX; checked against the full files, no listed face loses an alternate this text could use
+ * (the SIL faces' salt only redraws U+06DD, Alkalami's widen a letter by under 1px), so the
+ * smaller subsets cost nothing here.
+ */
+const FACE_GROUPS: Array<{ label: string; faces: Face[] }> = (
+  [
+    ['Naskh & Book', 'naskh', ['Noto Naskh Arabic', 'Scheherazade New', 'Markazi Text', 'Lateef', 'Harmattan', 'Alkalami']],
+    ['Kufi & Sans', 'sans', ['Cairo', 'Readex Pro', 'Reem Kufi', 'Kufam', 'Qahiri', 'Tajawal', 'Vazirmatn', 'Noto Kufi Arabic', 'Almarai']],
+    ['Ruqʿah, Nastaʿlīq & Display', 'nastaliq', ['Noto Nastaliq Urdu', 'Gulzar']],
+  ] as const
+).map(([label, genre, families]) => ({
+  label,
+  faces: families.map((family) => ({ family, genre: genre as Genre })),
+}));
+// Display faces of the third group sit at the Naskh baseline, not the Nastaʿlīq one
+FACE_GROUPS[2]!.faces.push(
+  ...['Mirza', 'Rakkas', 'El Messiri'].map((family) => ({ family, genre: 'naskh' as const }))
+);
+/** Faces named in the search box and found on Google Fonts, kept for the visit */
+const addedFaces: Face[] = [];
+
+/**
+ * Alternates offered to any picked face. The library keeps only those that widen a word
+ * in this face (by more than 1.5px), so a face without them is set with Kashida alone.
+ */
+const ANY_FACE_ALTERNATES = ['jalt', 'cswh', 'swsh', 'salt'];
+
+function facePairing(face: Face): Pairing {
+  const g = GENRES[face.genre];
+  return {
+    key: `gf:${face.family}`,
+    label: face.family,
+    arName: face.family,
+    ar: `'${face.family}', ${g.latin}`,
+    ...g,
+    alternates: ANY_FACE_ALTERNATES,
+    custom: true,
+  };
 }
 
 const PAIRINGS: Pairing[] = [
@@ -39,16 +114,16 @@ const PAIRINGS: Pairing[] = [
     alternates: ['jalt', 'cswh', 'salt'],
   },
   {
-    key: 'handicrafts',
-    label: 'The Year of Handicrafts',
-    arName: 'The Year of Handicrafts',
+    key: 'editorial',
+    label: 'Modern Editorial',
+    arName: 'Alyamama',
     latinName: 'Source Serif 4',
-    ar: "'theyearofhandicrafts', 'Source Serif 4', serif",
+    ar: "'Alyamama', 'Source Serif 4', serif",
     latin: "'Source Serif 4', Georgia, serif",
     size: 19,
     lineHeight: 2.1,
-    // ss01 reshapes final and kaf strokes; salt adds those of ain and meem; ss02 is ain and meem alone
-    alternates: ['ss01', 'salt', 'ss02'],
+    // No alternates: Alyamama's aalt only names the positional forms, and dlig holds a few
+    // ligatures, so like Bulaq it is set with Kashida alone
   },
   {
     key: 'geometric',
@@ -75,17 +150,24 @@ const body = document.getElementById('body')!;
 const pairingBtns = [...document.querySelectorAll<HTMLButtonElement>('[data-pairing]')];
 const hangingBtn = document.getElementById('hanging') as HTMLButtonElement;
 const altsBtn = document.getElementById('markAlts') as HTMLButtonElement;
+const altsTail = document.getElementById('altsTail')!;
+const faceTrigger = document.getElementById('faceTrigger') as HTMLButtonElement;
+const faceLabel = document.getElementById('faceLabel')!;
 const xrayBtn = document.getElementById('xray') as HTMLButtonElement;
 const modeBtns = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')];
 
 const state = {
   measure: 460,
   pairing: PAIRINGS[0]!,
-  rhythm: 'compact' as Rhythm,
+  rhythm: 'expansive' as Rhythm, // the opening state: the fuller stretch makes the case at first sight
   native: false,
   hanging: true,
   xray: false,
   markAlts: false,
+  /** Whether the face in use has an alternate that widens a word on this page */
+  liveAlts: false,
+  /** Alternate features that do so, for the colophon's code */
+  liveTags: [] as string[],
 };
 
 let controllers: JustifyController[] = [];
@@ -97,6 +179,7 @@ function options(): JustifyOptions {
     hangingPunctuation: state.hanging,
     alternateFeatures: state.pairing.alternates,
     maxAlternatesPerLine: state.pairing.alternates ? 1 : undefined,
+    ...(state.pairing.tatweel === false ? { maxKashidaWidth: 0, maxTatweelsPerWord: 0 } : {}),
     // Width changes go through the library's own ResizeObserver; this marks when its frame's
     // work ends, so the page can time it (below)
     onLayout: () => {
@@ -123,6 +206,24 @@ async function mount(): Promise<void> {
   if (token !== mountToken || state.native) return;
   controllers = paragraphs.map((el) => justify(el, options()));
   timed(() => controllers.forEach((c) => c.relayout()));
+  readLiveAlternates();
+}
+
+/**
+ * Reads, from what the library prepared, which alternates widen a word in the face in use:
+ * no list of which Google face has what, and no font parsing on this page.
+ */
+function readLiveAlternates(): void {
+  const tags = new Set<string>();
+  for (const c of controllers) {
+    for (const w of c.getPrepared().words) {
+      for (const o of w.options) if (o.quotaGroup === 'alternate' && o.featureTag) tags.add(o.featureTag);
+    }
+  }
+  state.liveAlts = tags.size > 0;
+  state.liveTags = (state.pairing.alternates ?? []).filter((t) => tags.has(t));
+  syncAltsBtn();
+  renderCode();
 }
 
 /* ── Live figures in note 03: the column's width and the time to set the page ── */
@@ -299,18 +400,256 @@ function applyPairing(): void {
   document.getElementById('imprintFonts')!.textContent = `${p.arName} & ${p.latinName}`;
 }
 
+let pairingToken = 0;
+
+/**
+ * Switches the page to another pairing. Its faces load first, while the page stays set in
+ * the last one; then the face, sizes and justification change in one task, so no frame shows
+ * a fallback face or unjustified text.
+ */
+async function selectPairing(next: Pairing): Promise<void> {
+  if (next.key === state.pairing.key) {
+    faceTrigger.removeAttribute('data-loading');
+    return;
+  }
+  const token = ++pairingToken;
+  faceTrigger.toggleAttribute('data-loading', !!next.custom);
+  try {
+    await loadPairingFaces(next);
+  } catch {
+    // Justify against whatever renders
+  }
+  if (token !== pairingToken) return;
+  faceTrigger.removeAttribute('data-loading');
+  state.pairing = next;
+  pairingBtns.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.pairing === next.key)));
+  faceTrigger.dataset.active = String(!!next.custom);
+  faceLabel.textContent = next.custom ? next.arName : 'another face';
+  applyPairing();
+  // Unknown until the library measures the new face (under plain CSS, once a kashida mode returns)
+  state.liveAlts = false;
+  state.liveTags = [];
+  syncAltsBtn();
+  renderCode();
+  void mount();
+}
+
+function loadPairingFaces(p: Pairing): Promise<unknown> {
+  return Promise.all([
+    document.fonts.load(`${p.size}px ${p.ar}`, 'الكشيدة'),
+    document.fonts.load(`${p.size}px ${p.latin}`, 'OpenType'),
+  ]);
+}
+
 for (const btn of pairingBtns) {
   btn.addEventListener('click', () => {
-    const next = PAIRINGS.find((p) => p.key === btn.dataset.pairing) ?? PAIRINGS[0]!;
-    if (next === state.pairing) return;
-    state.pairing = next;
-    pairingBtns.forEach((b) => b.setAttribute('aria-checked', String(b === btn)));
-    applyPairing();
-    syncAltsBtn();
-    renderCode();
-    void mount();
+    void selectPairing(PAIRINGS.find((p) => p.key === btn.dataset.pairing) ?? PAIRINGS[0]!);
   });
 }
+
+/* ── The type slip: open, filter, pick, or name any Google Fonts face ── */
+
+const slip = document.getElementById('faceSlip')!;
+const faceSearch = document.getElementById('faceSearch') as HTMLInputElement;
+const faceList = document.getElementById('faceList')!;
+const faceHint = document.getElementById('faceHint')!;
+const faceNote = slip.closest<HTMLElement>('.note')!;
+
+/** One <link> per family, added on first use; resolves once its CSS is in. */
+const faceLinks = new Map<string, Promise<void>>();
+
+function cssUrl(family: string, weights: boolean): string {
+  const name = encodeURIComponent(family).replace(/%20/g, '+');
+  return `https://fonts.googleapis.com/css2?family=${name}${weights ? ':wght@400;700' : ''}&display=swap`;
+}
+
+/**
+ * Adds the family's stylesheet. Bold is asked for first; a family with one weight makes
+ * Google answer 400 to that, so it is asked for again plainly. Rejects if neither exists.
+ */
+function linkFamily(family: string): Promise<void> {
+  let done = faceLinks.get(family);
+  if (done) return done;
+  done = (async () => {
+    for (const weights of [true, false]) {
+      const href = cssUrl(family, weights);
+      const res = await fetch(href).catch(() => null);
+      if (!res?.ok) continue;
+      await new Promise<void>((resolve) => {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = href;
+        link.onload = link.onerror = () => resolve();
+        document.head.append(link);
+      });
+      return;
+    }
+    throw new Error('not found');
+  })();
+  faceLinks.set(family, done);
+  done.catch(() => faceLinks.delete(family));
+  return done;
+}
+
+/** Loads a face's Arabic files; rejects when the family is missing or has no Arabic. */
+async function loadFace(face: Face): Promise<void> {
+  await linkFamily(face.family);
+  const loaded = await document.fonts.load(`${GENRES[face.genre].size}px '${face.family}'`, 'الكشيدة');
+  if (loaded.length === 0) throw new Error('no Arabic');
+}
+
+let slipOptions: Array<{ el: HTMLLIElement; face: Face }> = [];
+let active = -1;
+
+function allGroups(): Array<{ label: string; faces: Face[] }> {
+  return addedFaces.length ? [...FACE_GROUPS, { label: 'Added', faces: addedFaces }] : FACE_GROUPS;
+}
+
+function renderSlip(): void {
+  const q = faceSearch.value.trim().toLowerCase();
+  faceList.replaceChildren();
+  slipOptions = [];
+  for (const group of allGroups()) {
+    const faces = group.faces.filter((f) => f.family.toLowerCase().includes(q));
+    if (!faces.length) continue;
+    const head = document.createElement('li');
+    head.className = 'slip-group';
+    head.setAttribute('role', 'presentation');
+    head.textContent = group.label;
+    faceList.append(head);
+    for (const face of faces) {
+      const el = document.createElement('li');
+      el.className = 'slip-option';
+      el.id = `face-${slipOptions.length}`;
+      el.setAttribute('role', 'option');
+      el.setAttribute('aria-selected', String(state.pairing.key === `gf:${face.family}`));
+      el.textContent = face.family;
+      el.addEventListener('pointerdown', (e) => e.preventDefault()); // keep focus in the box
+      el.addEventListener('click', () => pick(face));
+      // Warm the face while the pointer rests on it
+      let warm = 0;
+      el.addEventListener('pointerenter', () => {
+        warm = window.setTimeout(() => void loadFace(face).catch(() => {}), 120);
+      });
+      el.addEventListener('pointerleave', () => clearTimeout(warm));
+      faceList.append(el);
+      slipOptions.push({ el, face });
+    }
+  }
+  const current = slipOptions.findIndex((o) => o.el.getAttribute('aria-selected') === 'true');
+  setActive(q ? 0 : current);
+  faceHint.textContent =
+    slipOptions.length || !q ? '' : `Enter loads “${faceSearch.value.trim()}” from Google Fonts`;
+}
+
+function setActive(i: number): void {
+  slipOptions[active]?.el.classList.remove('is-active');
+  active = slipOptions.length ? Math.max(-1, Math.min(i, slipOptions.length - 1)) : -1;
+  const o = slipOptions[active];
+  o?.el.classList.add('is-active');
+  o?.el.scrollIntoView({ block: 'nearest' });
+  if (o) faceSearch.setAttribute('aria-activedescendant', o.el.id);
+  else faceSearch.removeAttribute('aria-activedescendant');
+}
+
+/**
+ * Sets the slip under the trigger, inside the note's column (flush with the note on narrow
+ * screens), no taller than the window leaves below it; with too little room it opens above.
+ */
+function placeSlip(): void {
+  const note = faceNote.getBoundingClientRect();
+  const t = faceTrigger.getBoundingClientRect();
+  const narrow = !matchMedia('(min-width: 901px)').matches;
+  const width = slip.offsetWidth;
+  const left = narrow ? 0 : Math.max(0, Math.min(t.left - note.left, note.width - width));
+  const gap = 6;
+  const cap = narrow ? Math.min(320, innerHeight * 0.5) : Math.min(360, innerHeight * 0.6);
+  const below = innerHeight - t.bottom - gap - 12;
+  const above = t.top - bar.getBoundingClientRect().bottom - gap - 12;
+  const up = below < Math.min(cap, 220) && above > below;
+  slip.style.maxHeight = `${Math.max(160, Math.min(cap, up ? above : below))}px`;
+  slip.style.left = `${left}px`;
+  slip.style.top = up ? 'auto' : `${t.bottom - note.top + gap}px`;
+  slip.style.bottom = up ? `${note.bottom - t.top + gap}px` : 'auto';
+}
+
+function openSlip(): void {
+  slip.hidden = false;
+  faceTrigger.setAttribute('aria-expanded', 'true');
+  faceSearch.value = '';
+  renderSlip();
+  placeSlip();
+  faceSearch.focus();
+}
+
+function closeSlip(refocus: boolean): void {
+  if (slip.hidden) return;
+  slip.hidden = true;
+  faceTrigger.setAttribute('aria-expanded', 'false');
+  if (refocus) faceTrigger.focus();
+}
+
+async function pick(face: Face): Promise<void> {
+  closeSlip(true);
+  faceTrigger.toggleAttribute('data-loading', true);
+  try {
+    await loadFace(face);
+  } catch {
+    faceTrigger.removeAttribute('data-loading');
+    return;
+  }
+  await selectPairing(facePairing(face));
+}
+
+/** A name typed into the box: try it on Google Fonts, and keep it in the slip if it loads. */
+async function pickTyped(name: string): Promise<void> {
+  const known = allGroups()
+    .flatMap((g) => g.faces)
+    .find((f) => f.family.toLowerCase() === name.toLowerCase());
+  if (known) return pick(known);
+  // Google's family names are title-cased; take a lower-case entry as meant that way
+  const typed = name.replace(/\s+/g, ' ');
+  const family =
+    typed === typed.toLowerCase() ? typed.replace(/(^|\s)\S/g, (c) => c.toUpperCase()) : typed;
+  const face: Face = { family, genre: 'naskh' };
+  faceHint.textContent = `Loading “${face.family}”…`;
+  faceTrigger.toggleAttribute('data-loading', true);
+  try {
+    await loadFace(face);
+  } catch (err) {
+    faceTrigger.removeAttribute('data-loading');
+    faceHint.textContent =
+      (err as Error).message === 'no Arabic' ? `“${face.family}” has no Arabic` : 'Not found';
+    return;
+  }
+  addedFaces.push(face);
+  await pick(face);
+}
+
+faceTrigger.addEventListener('click', () => (slip.hidden ? openSlip() : closeSlip(true)));
+faceSearch.addEventListener('input', renderSlip);
+faceSearch.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') setActive(active + 1);
+  else if (e.key === 'ArrowUp') setActive(active - 1);
+  else if (e.key === 'Escape') closeSlip(true);
+  else if (e.key === 'Enter') {
+    const o = slipOptions[active];
+    const typed = faceSearch.value.trim();
+    if (o) void pick(o.face);
+    else if (typed) void pickTyped(typed);
+  } else return;
+  e.preventDefault();
+});
+// A press anywhere outside the slip and its trigger closes it
+document.addEventListener('pointerdown', (e) => {
+  const t = e.target as Node;
+  if (!slip.contains(t) && !faceTrigger.contains(t)) closeSlip(false);
+});
+slip.addEventListener('focusout', (e) => {
+  const to = e.relatedTarget as Node | null;
+  if (to && !slip.contains(to) && to !== faceTrigger) closeSlip(false);
+});
+window.addEventListener('resize', () => !slip.hidden && placeSlip());
 
 /* ── Alignment: the four words in note 01 (CSS justify, CSS right, compact, expansive) ── */
 
@@ -392,15 +731,18 @@ xrayBtn.addEventListener('click', () => {
 
 /* ── Marking alternates: tint the words the layout set in an alternate ── */
 
-/** Usable only where the library picks alternates: a kashida mode and a face that has them. */
+/**
+ * Shown only when the face in use has an alternate that widens a word here (measured by the
+ * library), so the switch never lights nothing; disabled (and struck through) under plain CSS.
+ */
 function syncAltsBtn(): void {
-  const usable = !state.native && !!state.pairing.alternates;
+  const hasAlts = state.liveAlts;
+  const usable = !state.native && hasAlts;
+  altsTail.hidden = !hasAlts;
   altsBtn.disabled = !usable;
   altsBtn.title = usable
-    ? ''
-    : state.native
-      ? 'Acts on kashida-justify: choose compact or expansive'
-      : `${state.pairing.arName} is set with Kashida alone`;
+    ? 'Highlight words set in a calligraphic alternate'
+    : 'Acts on kashida-justify: choose compact or expansive';
   root.classList.toggle('mark-alts', state.markAlts && usable);
 }
 
@@ -446,7 +788,10 @@ function esc(s: string): string {
 
 function snippet(): string {
   const expansive = state.rhythm === 'expansive';
-  const alts = state.pairing.alternates;
+  // A picked face lists only the alternates that proved to widen a word in it
+  const named = state.pairing.custom ? state.liveTags : state.pairing.alternates;
+  const alts = named?.length ? named : undefined;
+  const noTatweel = state.pairing.tatweel === false;
   if (tab === 'script') {
     const attrs = [
       'dir="rtl"',
@@ -454,6 +799,7 @@ function snippet(): string {
       expansive ? 'data-kashida-stretch="expansive"' : '',
       state.hanging ? '' : 'data-kashida-hanging="false"',
       alts ? `data-kashida-alternates="${alts.join(' ')}"` : '',
+      noTatweel ? 'data-kashida-max-width="0"' : '',
     ].filter(Boolean);
     return [
       '<script src="https://cdn.jsdelivr.net/npm/kashida-justify@0.1.0/dist/auto.global.js" defer></script>',
@@ -466,6 +812,7 @@ function snippet(): string {
     if (expansive) opts.push("stretchStyle: 'expansive'");
     if (!state.hanging) opts.push('hangingPunctuation: false');
     if (alts) opts.push(`alternateFeatures: [${alts.map((a) => `'${a}'`).join(', ')}]`);
+    if (noTatweel) opts.push('maxKashidaWidth: 0');
     return [
       "import { justifyAll } from 'kashida-justify';",
       '',
@@ -475,7 +822,8 @@ function snippet(): string {
   const attrs = [
     expansive ? 'stretch="expansive"' : '',
     state.hanging ? '' : 'hanging="false"',
-    alts ? `alternates="${alts.join(' ')}"` : '']
+    alts ? `alternates="${alts.join(' ')}"` : '',
+    noTatweel ? 'max-width="0"' : '']
     .filter(Boolean)
     .join(' ');
   return [

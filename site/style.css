@@ -7,10 +7,6 @@
 @font-face { font-family: 'IBM Plex Sans Arabic'; src: url('https://cdn.jsdelivr.net/npm/@ibm/plex-sans-arabic@1.1.0/fonts/complete/woff2/IBMPlexSansArabic-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'IBM Plex Sans Arabic'; src: url('https://cdn.jsdelivr.net/npm/@ibm/plex-sans-arabic@1.1.0/fonts/complete/woff2/IBMPlexSansArabic-SemiBold.woff2') format('woff2'); font-weight: 600; font-display: swap; }
 
-/* The Year of Handicrafts (Iwantype) is not on Google Fonts */
-@font-face { font-family: 'theyearofhandicrafts'; src: url('https://cdn.jsdelivr.net/gh/mokhtarbsaid/rare-arabic-fonts/theyearofhandicrafts/theyearofhandicrafts-regular.otf') format('opentype'); font-weight: 400; font-display: swap; }
-@font-face { font-family: 'theyearofhandicrafts'; src: url('https://cdn.jsdelivr.net/gh/mokhtarbsaid/rare-arabic-fonts/theyearofhandicrafts/theyearofhandicrafts-semibold.otf') format('opentype'); font-weight: 500; font-display: swap; }
-@font-face { font-family: 'theyearofhandicrafts'; src: url('https://cdn.jsdelivr.net/gh/mokhtarbsaid/rare-arabic-fonts/theyearofhandicrafts/theyearofhandicrafts-bold.otf') format('opentype'); font-weight: 700; font-display: swap; }
 
 :root {
   color-scheme: light;
@@ -23,6 +19,10 @@
   --rubric: #b83a2d; /* plain CSS alignment */
   --jade: #14734a; /* kashida-justify */
   --xray-blend: multiply; /* X-Ray: overlaps darken on paper */
+  /* Highlights (chosen keywords, marked alternates) are solid: the colour itself under paper
+     text here; in the dark themes the colour mixed into the paper, under the body text */
+  --chip-fill: 100%;
+  --chip-ink: var(--paper);
 
   --ar: 'Amiri', serif;
   --ar-size: 21px;
@@ -54,6 +54,8 @@
     --rubric: #f2846f;
     --jade: #3fb882;
     --xray-blend: screen;
+    --chip-fill: 30%;
+    --chip-ink: var(--ink);
   }
 }
 :root[data-theme='dark'] {
@@ -67,6 +69,8 @@
   --rubric: #f2846f;
   --jade: #3fb882;
   --xray-blend: screen;
+  --chip-fill: 30%;
+  --chip-ink: var(--ink);
 }
 
 * { box-sizing: border-box; }
@@ -166,14 +170,21 @@ body { position: relative; }
   /* Justified like the body: a title that wraps on a narrow measure stretches its lines */
   text-align: justify;
 }
-.title p {
+/* The package's name, under the Arabic one: the title names what the library does */
+.title .title-pkg {
+  margin: 10px 0 0;
+  font: 500 13px/20px var(--mono);
+  color: var(--note);
+}
+.title-pkg code { font: inherit; }
+.title .title-sub {
   font-family: var(--latin);
   font-style: italic;
   font-size: 19px;
   line-height: 1.45;
   text-wrap: pretty;
   color: var(--note);
-  margin: 12px 0 0;
+  margin: 4px 0 0;
 }
 
 .body {
@@ -305,8 +316,8 @@ body { position: relative; }
 /* Marked alternates: the library sets each one as a span with font-feature-settings in the
    visual layer; the whole word is tinted, since the alternate may be any of its letters */
 .mark-alts :is(.ar, .title h1) [data-kashida-visual] span[style*='font-feature-settings'] {
-  background: color-mix(in srgb, var(--jade) 20%, transparent);
-  border-radius: 0.2em;
+  background: color-mix(in srgb, var(--jade) var(--chip-fill), var(--paper));
+  color: var(--chip-ink);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
@@ -355,22 +366,26 @@ body { position: relative; }
   color: var(--ink);
   background: none;
   border: 0;
-  margin: 0 -0.2em;
-  padding: 0 0.2em;
-  border-radius: 0.3em;
+  /* The chip reaches past the word without taking room: 0.2em before it, 0.1em after, so
+     punctuation following a word (.after) needs only a hair of room to clear it */
+  margin: 0 -0.1em 0 -0.2em;
+  padding: 0 0.1em 0 0.2em;
   cursor: pointer;
   text-decoration: underline dotted 1px var(--hair);
   text-underline-offset: 0.22em;
   transition: background-color 0.15s, color 0.15s;
 }
 .kw:hover { text-decoration-style: solid; }
+/* Punctuation right after a keyword starts where the chip's reach ends, so a solid chip never
+   sits under it; set in every state, so choosing a word never reflows the line */
+.after { margin-inline-start: 0.1em; }
 .live { font-variant-numeric: tabular-nums; color: var(--ink); }
 .kw:focus-visible { outline: 1.5px solid var(--ink); outline-offset: 1px; }
-/* Chosen: a tinted chip. Rubric marks the browser's own alignment, jade the library */
+/* Chosen: a solid block (a tint in dark mode). Rubric marks the browser's own alignment, jade the library */
 .kw[aria-checked='true'] {
   --kw: var(--jade);
-  color: var(--kw);
-  background: color-mix(in srgb, var(--kw) 13%, transparent);
+  color: var(--chip-ink);
+  background: color-mix(in srgb, var(--kw) var(--chip-fill), var(--paper));
   text-decoration: none;
 }
 .kw[data-mode='start'][aria-checked='true'],
@@ -392,6 +407,83 @@ body { position: relative; }
 /* The pairing words stay live under plain CSS: they set the face for every mode */
 .native span[data-kashida-only] .kw[data-pairing] { text-decoration: none; }
 .native .note[data-kashida-only] b { color: var(--note); }
+
+/* ── The fifth face: a keyword that opens a type slip of Google Fonts ── */
+.kw-face { text-decoration: none; }
+.kw-face-label { text-decoration: underline dotted 1px var(--hair); text-underline-offset: 0.22em; }
+.kw-face:hover .kw-face-label { text-decoration-style: solid; }
+.kw-caret {
+  display: inline-block;
+  width: 0.62em;
+  height: 0.4em;
+  margin-inline-start: 0.25em;
+  vertical-align: 0.12em;
+  color: var(--hair);
+  transition: transform 0.15s, color 0.15s;
+}
+.kw-face[aria-expanded='true'] .kw-caret { transform: rotate(180deg); color: var(--ink); }
+/* Chosen, the trigger names the face and takes the pairing words' ink chip */
+.kw-face[data-active='true'] {
+  --kw: var(--ink);
+  color: var(--chip-ink);
+  background: color-mix(in srgb, var(--kw) var(--chip-fill), var(--paper));
+}
+.kw-face[data-active='true'] .kw-caret { color: inherit; }
+.kw-face[data-active='true'] .kw-face-label { text-decoration: none; }
+/* Loading: the caret breathes until the face's files are in */
+.kw-face[data-loading] .kw-caret { animation: breathe 0.9s ease-in-out infinite alternate; }
+@keyframes breathe { from { opacity: 1; } to { opacity: 0.2; } }
+
+/* The slip: paper and a rule, set against the note; no glass, one faint lift */
+.slip {
+  position: absolute;
+  z-index: 8; /* over the text and hairlines, under the title rule and the bar */
+  width: min(288px, 100%);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--ink) 35%, transparent);
+  font: 400 13.5px/1.4 'IBM Plex Sans', system-ui, sans-serif;
+  color: var(--ink);
+  text-align: start;
+  overflow: hidden;
+}
+.slip[hidden] { display: none; }
+.slip-search {
+  font: inherit;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  padding: 9px 12px;
+  outline: none;
+}
+.slip-search::placeholder { color: var(--hair); }
+.slip-list { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; overscroll-behavior: contain; }
+.slip-group {
+  padding: 10px 12px 3px;
+  font: 500 10.5px/14px var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--hair);
+}
+.slip-option {
+  display: grid;
+  grid-template-columns: 1em minmax(0, 1fr);
+  gap: 4px;
+  padding: 4px 12px 4px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.slip-option::before { content: ''; color: var(--jade); }
+.slip-option[aria-selected='true']::before { content: '✓'; }
+.slip-option.is-active { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.slip-hint { margin: 0; padding: 0 12px; font: 400 11.5px/16px var(--mono); color: var(--note); }
+.slip-hint:not(:empty) { padding: 7px 12px; border-top: 1px solid var(--rule); }
 
 /* Only the selection proof floats now */
 .dock {
@@ -436,7 +528,7 @@ body { position: relative; }
   .title { margin: 56px auto 0; grid-template-columns: minmax(0, var(--measure)); justify-content: center; }
   .title > * { grid-column: 1; }
   .title h1 { font-size: 42px; }
-  .title p { font-size: 16px; }
+  .title .title-sub { font-size: 16px; }
   .body { gap: 48px; }
   .sec, .rails { grid-template-columns: minmax(0, var(--measure)); justify-content: center; }
   .sec { row-gap: 14px; }

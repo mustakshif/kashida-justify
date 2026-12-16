@@ -4,6 +4,8 @@ export interface SiteSettings {
   mode: 'c-dom' | 'single-dom';
   /** 'compact' keeps word spacing tight; 'expansive' stretches more with kashida. */
   stretchStyle: 'compact' | 'expansive';
+  /** Hang edge punctuation past the margins, as the library does by default. */
+  hangingPunctuation: boolean;
   /** Also take over paragraphs the site sets flush right, not only justified ones. */
   includeStart: boolean;
 }
@@ -13,6 +15,7 @@ export type SiteMap = Record<string, SiteSettings>;
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   mode: 'c-dom',
   stretchStyle: 'compact',
+  hangingPunctuation: true,
   includeStart: false,
 };
 

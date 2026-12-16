@@ -15,6 +15,24 @@ export async function writeSite(origin: string, settings: SiteSettings | null): 
 }
 
 /**
+ * The options last chosen for each site, kept apart from the sites switched on: switching a
+ * site off and on again keeps them, and they can be set while the site is off.
+ */
+const PREFS_KEY = 'prefs';
+
+export async function readPrefs(origin: string): Promise<SiteSettings | undefined> {
+  const items = await ext.storage.local.get(PREFS_KEY);
+  return ((items[PREFS_KEY] ?? {}) as SiteMap)[origin];
+}
+
+export async function writePrefs(origin: string, settings: SiteSettings): Promise<void> {
+  const items = await ext.storage.local.get(PREFS_KEY);
+  const prefs = (items[PREFS_KEY] ?? {}) as SiteMap;
+  prefs[origin] = settings;
+  await ext.storage.local.set({ [PREFS_KEY]: prefs });
+}
+
+/**
  * A site the user switched on whose permission prompt is still open. The browser closes the
  * popup when it shows the prompt, so the popup cannot finish the job itself: it leaves this
  * note first, and the background worker completes it once the permission is granted.
