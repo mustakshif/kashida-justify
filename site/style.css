@@ -34,13 +34,17 @@
   --measure: 460px;
   --gutter: 56px;
   --pad: 24px; /* side padding of the sheet */
-  --bar-h: calc(48px + env(safe-area-inset-top, 0px)); /* the fixed bar */
+  --bar-h: calc(48px + env(safe-area-inset-top, 0px)); /* the fixed bar, once scrolled */
+  --bar-h-rest: calc(80px + env(safe-area-inset-top, 0px)); /* at the top of the page */
   --frame: 1080px; /* marginalia + measure */
   --note-min: 220px;
   --note-max: 300px;
   /* One track list for the sections and the hairline, so they can never disagree. The
      pair is centred as one block; the measure yields first when the window is too narrow. */
   --tracks: minmax(var(--note-min), var(--note-max)) minmax(0, var(--measure));
+  /* The outer width of that pair at its widest: notes, gutter and measure. The bar keeps
+     its items inside it, so they never run past the notes' edge or the trailing hairline */
+  --block: calc(var(--note-max) + var(--gutter) + var(--measure));
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
@@ -95,42 +99,56 @@ a { color: inherit; }
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: calc(14px + env(safe-area-inset-top, 0px)) 24px 14px;
+  padding: env(safe-area-inset-top, 0px) 24px 0;
+  padding-inline: max(var(--pad), calc((100% - var(--block)) / 2));
   font: 400 13px/20px var(--ui);
   color: var(--note);
-  /* Fixed and clear over the title; it takes the paper once the title rule docks under it */
+  /* Fixed and clear over the title. At the top of the page it is taller, with larger
+     icons; a little scroll (.scrolled, from main.ts) settles it to the ordinary bar, and
+     once the title rule docks under it, it takes the paper */
   position: fixed;
   inset: 0 0 auto;
-  height: var(--bar-h);
+  height: var(--bar-h-rest);
   z-index: 10;
   background: transparent;
-  transition: background-color 0.2s ease;
+  container-type: inline-size;
+  transition: height 0.25s ease, background-color 0.2s ease;
 }
+.scrolled .bar { height: var(--bar-h); }
 .docked .bar { background: var(--paper); }
-.bar-name { color: var(--ink); text-decoration: none; font: 500 14px/20px var(--mono); }
-/* The mark sits on its own at the centre, larger than the row and not aligned to it. */
-.bar-mark {
-  position: absolute; left: 50%; top: calc(16px + env(safe-area-inset-top, 0px));
-  width: 52px; height: 52px; transform: translateX(-50%);
-  transition: width 0.2s ease, height 0.2s ease, top 0.2s ease;
-  color: var(--jade); border-radius: 50%; /* the kaf is knocked out: the page shows through */
-  z-index: 2; /* over the hairline */
-}
-.bar-mark svg { display: block; width: 100%; height: 100%; }
-/* Docked: the mark shrinks to sit inside the bar's row */
-.docked .bar-mark { width: 28px; height: 28px; top: calc(10px + env(safe-area-inset-top, 0px)); }
 .bar-links { display: flex; align-items: center; gap: 20px; }
 .bar-links a { text-decoration: none; }
-.bar-links a:hover { color: var(--ink); }
-.bar-npm { font: 400 12px/20px var(--mono); }
-.bar-theme {
+/* Theme toggle and GitHub: 16px drawn icons, 20px at rest, in the same ink */
+.bar-theme, .bar-gh {
+  display: flex; align-items: center;
   background: none; border: 0; padding: 0; cursor: pointer;
-  color: var(--ink); font-size: 16px; line-height: 20px;
 }
+.bar-theme, .bar-gh { color: var(--ink); transition: color 0.15s ease; }
+.bar-theme:hover, .bar-gh:hover { color: var(--jade); }
+.bar-theme svg, .bar-gh svg {
+  display: block; width: 20px; height: 20px; fill: currentColor;
+  transition: width 0.25s ease, height 0.25s ease;
+}
+.scrolled :is(.bar-theme, .bar-gh) svg { width: 16px; height: 16px; }
+/* Right: the install line, then the mark in the corner */
+.bar-end { display: flex; align-items: center; gap: 16px; }
+.bar-npm { font: 400 13px/20px var(--mono); white-space: nowrap; transition: font-size 0.25s ease; }
+.scrolled .bar-npm { font-size: 12px; }
+.bar-pkg { color: var(--ink); }
+.bar-mark {
+  flex: none;
+  width: 40px; height: 40px;
+  color: var(--jade); border-radius: 50%; /* the kaf is knocked out: the page shows through */
+  transition: width 0.25s ease, height 0.25s ease;
+}
+.scrolled .bar-mark { width: 28px; height: 28px; }
+.bar-mark svg { display: block; width: 100%; height: 100%; }
+/* When the row gets tight, drop the "npm i" and keep the package name */
+@container (max-width: 300px) { .bar-cmd { display: none; } }
 
 /* ── Sheet ───────────────────────────────────────────── */
 body { position: relative; }
-.sheet { padding: var(--bar-h) var(--pad) calc(96px + env(safe-area-inset-bottom, 0px)); }
+.sheet { padding: var(--bar-h-rest) var(--pad) calc(96px + env(safe-area-inset-bottom, 0px)); }
 
 /* Rules that run edge to edge: the sheet spans the viewport, so cancelling its side
    padding reaches both edges without 100vw (which would count the scrollbar) */
@@ -157,7 +175,7 @@ body { position: relative; }
   justify-content: center;
   column-gap: var(--gutter);
   max-width: var(--frame);
-  margin: 96px auto 0;
+  margin: 64px auto 0; /* 96px below an ordinary bar */
   text-align: right;
 }
 .title > * { grid-column: 2; }
@@ -170,13 +188,6 @@ body { position: relative; }
   /* Justified like the body: a title that wraps on a narrow measure stretches its lines */
   text-align: justify;
 }
-/* The package's name, under the Arabic one: the title names what the library does */
-.title .title-pkg {
-  margin: 10px 0 0;
-  font: 500 13px/20px var(--mono);
-  color: var(--note);
-}
-.title-pkg code { font: inherit; }
 .title .title-sub {
   font-family: var(--latin);
   font-style: italic;
@@ -184,7 +195,7 @@ body { position: relative; }
   line-height: 1.45;
   text-wrap: pretty;
   color: var(--note);
-  margin: 4px 0 0;
+  margin: 12px 0 0;
 }
 
 .body {
@@ -290,8 +301,8 @@ body { position: relative; }
   grid-row: 1;
   justify-self: end;
   width: 1px;
-  background: var(--hair);
-  opacity: 0.14;
+  /* Drawn like the page's rules (title, colophon), not as a handle */
+  background: var(--rule);
 }
 .rail:focus-visible { outline: none; }
 .is-dragging { cursor: ew-resize; user-select: none; -webkit-user-select: none; }
@@ -357,6 +368,7 @@ body { position: relative; }
   direction: ltr;
   text-align: left;
 }
+.code code { font: inherit; } /* the UA gives <code> monospace (Menlo) */
 .code .c { color: var(--note); }
 .imprint { margin: 20px 0 0; text-align: center; text-wrap: balance; font: italic 400 14px/1.5 var(--latin); color: var(--note); }
 
@@ -523,9 +535,9 @@ body { position: relative; }
 
 /* ── Narrow screens: marginalia become running heads ─── */
 @media (max-width: 900px) {
-  :root { --pad: 16px; }
+  :root { --pad: 16px; --block: var(--measure); }
   .title-rule { margin-bottom: 40px; }
-  .title { margin: 56px auto 0; grid-template-columns: minmax(0, var(--measure)); justify-content: center; }
+  .title { margin: 24px auto 0; grid-template-columns: minmax(0, var(--measure)); justify-content: center; }
   .title > * { grid-column: 1; }
   .title h1 { font-size: 42px; }
   .title .title-sub { font-size: 16px; }
@@ -550,8 +562,6 @@ body { position: relative; }
   /* The side margin is only 16px here: keep the hit area inside it */
   .rail { width: 24px; margin-left: -12px; }
   .rail::before { left: 12px; }
-  .bar-npm { display: none; }
-  .bar-mark { width: 40px; height: 40px; top: calc(12px + env(safe-area-inset-top, 0px)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .proof { animation: none; }

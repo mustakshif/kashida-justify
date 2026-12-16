@@ -82,3 +82,9 @@ export type Message =
   | { type: 'status' }
   | { type: 'active'; count: number }
   | { type: 'inactive' };
+
+/** The content script's answer to a status message. */
+export interface StatusReply {
+  active: boolean;
+  count: number;
+}

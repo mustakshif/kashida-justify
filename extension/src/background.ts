@@ -2,7 +2,7 @@
 // the toolbar icon in colour on the tabs the content script is justifying.
 import { SITES_KEY, originPattern, type SiteMap } from './settings';
 import { completePendingEnable } from './sites';
-import { ext, type Message } from './webext';
+import { ext, type Message, type StatusReply } from './webext';
 
 const SCRIPT_ID = 'kashida-sites';
 
@@ -57,6 +57,19 @@ function iconPaths(active: boolean): Record<string, string> {
 // Set per tab: back to grey when the tab loads a page, in colour once the content script runs
 ext.tabs.onUpdated.addListener((tabId, change) => {
   if (change.status === 'loading') void ext.action.setIcon({ tabId, path: iconPaths(false) });
+  // An in-page navigation (pushState, a hash) reports loading too, yet keeps the content
+  // script running and silent: ask it. After a real load nothing answers yet, and the
+  // script's own message colours the icon once it runs
+  if (change.status === 'complete') {
+    ext.tabs
+      .sendMessage(tabId, { type: 'status' })
+      .then((reply) => {
+        if ((reply as StatusReply | undefined)?.active) {
+          void ext.action.setIcon({ tabId, path: iconPaths(true) });
+        }
+      })
+      .catch(() => {});
+  }
 });
 
 ext.runtime.onMessage.addListener((message, sender) => {

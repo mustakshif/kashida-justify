@@ -297,7 +297,7 @@ function setMeasure(px: number): void {
 const rails = [...document.querySelectorAll<HTMLElement>('.rail')];
 
 // The rule under the subtitle sticks at the bar's lower edge; once it docks there the bar
-// takes the paper colour and the mark shrinks, the rule now being the bar's own border
+// takes the paper colour, the rule now being the bar's own border
 const titleRule = document.getElementById('titleRule')!;
 const bar = document.querySelector<HTMLElement>('.bar')!;
 let dockQueued = false;
@@ -305,6 +305,7 @@ const syncDocked = (): void => {
   dockQueued = false;
   const docked = titleRule.getBoundingClientRect().top <= bar.getBoundingClientRect().bottom + 0.5;
   root.classList.toggle('docked', docked);
+  root.classList.toggle('scrolled', window.scrollY > 24);
 };
 window.addEventListener(
   'scroll',

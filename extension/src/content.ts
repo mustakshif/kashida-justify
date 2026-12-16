@@ -2,7 +2,7 @@
 // worker, and injected once by the popup into the tab it was switched on from.
 import { SITES_KEY, type SiteMap, type SiteSettings } from './settings';
 import { startSiteJustifier, type SiteJustifier } from './site-justifier';
-import { ext, type Message } from './webext';
+import { ext, type Message, type StatusReply } from './webext';
 
 const FLAG = '__kashidaJustifyExtension';
 const scope = globalThis as typeof globalThis & { [FLAG]?: true };
@@ -39,6 +39,7 @@ if (!scope[FLAG]) {
 
   ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if ((message as Message).type !== 'status') return;
-    sendResponse({ count: justifier?.count ?? 0 });
+    const reply: StatusReply = { active: justifier !== null, count: justifier?.count ?? 0 };
+    sendResponse(reply);
   });
 }

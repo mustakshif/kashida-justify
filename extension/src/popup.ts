@@ -8,7 +8,7 @@ import {
   writePrefs,
   writeSite,
 } from './sites';
-import { ext } from './webext';
+import { ext, type StatusReply } from './webext';
 
 const siteEl = document.getElementById('site')!;
 const enabledEl = document.getElementById('enabled') as HTMLInputElement;
@@ -62,7 +62,7 @@ async function refreshStatus(tabId: number): Promise<void> {
     return;
   }
   try {
-    const reply = (await ext.tabs.sendMessage(tabId, { type: 'status' })) as { count: number } | undefined;
+    const reply = (await ext.tabs.sendMessage(tabId, { type: 'status' })) as StatusReply | undefined;
     const n = reply?.count ?? 0;
     statusEl.textContent =
       n === 0

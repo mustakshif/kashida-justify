@@ -59,6 +59,20 @@ fieldset {
 fieldset:disabled {
   opacity: 0.45;
 }
+/* Site off: the options stay editable but read as dormant, kept for when it is on */
+.idle-note {
+  display: none;
+  margin: 2px 0 0;
+}
+body:has(#enabled:not(:checked)) #options:enabled {
+  color: var(--note);
+}
+body:has(#enabled:not(:checked)) #options:enabled .idle-note {
+  display: block;
+}
+body:has(#enabled:not(:checked)) #options input:checked {
+  background: color-mix(in srgb, var(--jade) 35%, var(--track));
+}
 
 .row {
   display: flex;
