@@ -195,10 +195,32 @@ function setMeasure(px: number): void {
 
 const rails = [...document.querySelectorAll<HTMLElement>('.rail')];
 
+// The rule under the subtitle sticks at the bar's lower edge; once it docks there the bar
+// takes the paper colour and the mark shrinks, the rule now being the bar's own border
+const titleRule = document.getElementById('titleRule')!;
+const bar = document.querySelector<HTMLElement>('.bar')!;
+let dockQueued = false;
+const syncDocked = (): void => {
+  dockQueued = false;
+  const docked = titleRule.getBoundingClientRect().top <= bar.getBoundingClientRect().bottom + 0.5;
+  root.classList.toggle('docked', docked);
+};
+window.addEventListener(
+  'scroll',
+  () => {
+    if (dockQueued) return;
+    dockQueued = true;
+    requestAnimationFrame(syncDocked);
+  },
+  { passive: true }
+);
+window.addEventListener('resize', syncDocked);
+syncDocked();
+
 // The hairline belongs to the specimen, not the colophon: stop it on the colophon's top rule
-const colophon = document.getElementById('colophon')!;
+const colophonRule = document.getElementById('colophonRule')!;
 const placeRailsEnd = (): void => {
-  const end = colophon.getBoundingClientRect().top + window.scrollY;
+  const end = colophonRule.getBoundingClientRect().top + window.scrollY;
   root.style.setProperty('--rails-end', `${Math.round(end)}px`);
 };
 new ResizeObserver(placeRailsEnd).observe(document.getElementById('sheet')!);

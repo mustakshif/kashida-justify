@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>kashida-justify</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <img src="icons/icon-32.png" alt="" width="20" height="20" />
+    <span class="name">kashida-justify</span>
+  </header>
+
+  <p id="site" class="site"></p>
+
+  <label class="row switch-row">
+    <span>Justify Arabic on this site</span>
+    <input id="enabled" type="checkbox" role="switch" />
+  </label>
+
+  <fieldset id="options" disabled>
+    <label class="row">
+      <span>Two layers (clean copy)</span>
+      <input id="mode" type="checkbox" role="switch" />
+    </label>
+    <label class="row">
+      <span>Expansive stretch</span>
+      <input id="stretchStyle" type="checkbox" role="switch" />
+    </label>
+    <label class="row">
+      <span>Also take over flush-right paragraphs</span>
+      <input id="includeStart" type="checkbox" role="switch" />
+    </label>
+  </fieldset>
+
+  <p id="status" class="status"></p>
+
+  <div class="all-sites">
+    <button id="allowAll" type="button" hidden>Allow on all sites</button>
+    <p id="allowAllNote" class="note"></p>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

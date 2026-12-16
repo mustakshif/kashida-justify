@@ -34,6 +34,7 @@
   --measure: 460px;
   --gutter: 56px;
   --pad: 24px; /* side padding of the sheet */
+  --bar-h: calc(48px + env(safe-area-inset-top, 0px)); /* the fixed bar */
   --frame: 1080px; /* marginalia + measure */
   --note-min: 220px;
   --note-max: 300px;
@@ -70,7 +71,7 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { background: var(--paper); }
+html { background: var(--paper); scroll-padding-top: calc(var(--bar-h) + 24px); }
 body {
   margin: 0;
   background: var(--paper);
@@ -93,17 +94,27 @@ a { color: inherit; }
   padding: calc(14px + env(safe-area-inset-top, 0px)) 24px 14px;
   font: 400 13px/20px var(--ui);
   color: var(--note);
-  position: relative;
+  /* Fixed and clear over the title; it takes the paper once the title rule docks under it */
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--bar-h);
+  z-index: 10;
+  background: transparent;
+  transition: background-color 0.2s ease;
 }
+.docked .bar { background: var(--paper); }
 .bar-name { color: var(--ink); text-decoration: none; font: 500 14px/20px var(--mono); }
 /* The mark sits on its own at the centre, larger than the row and not aligned to it. */
 .bar-mark {
   position: absolute; left: 50%; top: calc(16px + env(safe-area-inset-top, 0px));
   width: 52px; height: 52px; transform: translateX(-50%);
+  transition: width 0.2s ease, height 0.2s ease, top 0.2s ease;
   color: var(--jade); border-radius: 50%; /* the kaf is knocked out: the page shows through */
   z-index: 2; /* over the hairline */
 }
 .bar-mark svg { display: block; width: 100%; height: 100%; }
+/* Docked: the mark shrinks to sit inside the bar's row */
+.docked .bar-mark { width: 28px; height: 28px; top: calc(10px + env(safe-area-inset-top, 0px)); }
 .bar-links { display: flex; align-items: center; gap: 20px; }
 .bar-links a { text-decoration: none; }
 .bar-links a:hover { color: var(--ink); }
@@ -115,7 +126,25 @@ a { color: inherit; }
 
 /* ── Sheet ───────────────────────────────────────────── */
 body { position: relative; }
-.sheet { padding: 0 var(--pad) calc(96px + env(safe-area-inset-bottom, 0px)); }
+.sheet { padding: var(--bar-h) var(--pad) calc(96px + env(safe-area-inset-bottom, 0px)); }
+
+/* Rules that run edge to edge: the sheet spans the viewport, so cancelling its side
+   padding reaches both edges without 100vw (which would count the scrollbar) */
+.bleed {
+  height: 1px;
+  margin-inline: calc(-1 * var(--pad));
+  border: 0;
+  background: var(--rule);
+}
+/* Under the subtitle; sticks at the bar's lower edge and then serves as its border */
+.title-rule {
+  position: sticky;
+  top: var(--bar-h);
+  z-index: 9; /* over the text that scrolls past, under the bar and its mark */
+  margin-top: 0;
+  margin-bottom: 72px;
+}
+.colophon-rule { margin-top: 128px; margin-bottom: 0; }
 
 .title {
   /* On the text column, right of the hairline, so the full-height line never crosses it */
@@ -124,7 +153,7 @@ body { position: relative; }
   justify-content: center;
   column-gap: var(--gutter);
   max-width: var(--frame);
-  margin: 96px auto 88px;
+  margin: 96px auto 0;
   text-align: right;
 }
 .title > * { grid-column: 2; }
@@ -168,7 +197,7 @@ body { position: relative; }
   display: grid;
   gap: 5px;
   position: relative;
-  text-align: right;
+  text-align: start;
   /* Fixed in IBM Plex Sans, not the pairing's Latin face: the controls in these notes
      must stay where the reader left them when the pairing changes */
   font: 400 14px/1.6 'IBM Plex Sans', system-ui, sans-serif;
@@ -177,7 +206,7 @@ body { position: relative; }
 .note b { color: var(--ink); font-weight: 500; font-size: 16px; line-height: 1.35; }
 .note-no { font: 500 11.5px/16px var(--mono); color: var(--hair); }
 /* Out of flow, above the title, so the title is the note's first baseline */
-.note-no { position: absolute; right: 0; bottom: calc(100% + 4px); }
+.note-no { position: absolute; inset-inline-start: 0; bottom: calc(100% + 4px); }
 .note i { font-style: italic; }
 .note kbd { font: 400 12px/1 var(--mono); border: 1px solid var(--rule); border-radius: 3px; padding: 1px 4px; }
 .note > span:last-child { text-wrap: pretty; }
@@ -289,9 +318,8 @@ body { position: relative; }
 /* ── Colophon ────────────────────────────────────────── */
 .colophon {
   width: min(100%, 620px);
-  margin: 128px auto 0;
+  margin: 0 auto;
   padding-top: 28px;
-  border-top: 1px solid var(--rule);
   font-family: var(--ui);
 }
 .tabs { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
@@ -404,7 +432,8 @@ body { position: relative; }
 /* ── Narrow screens: marginalia become running heads ─── */
 @media (max-width: 900px) {
   :root { --pad: 16px; }
-  .title { margin: 56px auto 56px; grid-template-columns: minmax(0, var(--measure)); justify-content: center; }
+  .title-rule { margin-bottom: 40px; }
+  .title { margin: 56px auto 0; grid-template-columns: minmax(0, var(--measure)); justify-content: center; }
   .title > * { grid-column: 1; }
   .title h1 { font-size: 42px; }
   .title p { font-size: 16px; }

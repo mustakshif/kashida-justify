@@ -1,0 +1,142 @@
+:root {
+  color-scheme: light dark;
+  --paper: #faf8f4;
+  --ink: #161514;
+  --note: #6b665e;
+  --rule: #e4dfd6;
+  --jade: #14734a;
+  --track: #cfc9bf;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #141312;
+    --ink: #ece8e1;
+    --note: #a39d94;
+    --rule: #2c2a27;
+    --jade: #3fb882;
+    --track: #46423d;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  width: 300px;
+  margin: 0;
+  padding: 14px 16px 12px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 13px/1.45 system-ui, sans-serif;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.name {
+  font-family: ui-monospace, monospace;
+  font-weight: 500;
+}
+
+.site {
+  margin: 10px 0 6px;
+  color: var(--note);
+  overflow-wrap: anywhere;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+fieldset:disabled {
+  opacity: 0.45;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+}
+.switch-row {
+  font-weight: 600;
+}
+
+/* Every setting is a switch */
+input[type='checkbox'] {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 30px;
+  height: 18px;
+  margin: 0;
+  border-radius: 9px;
+  background: var(--track);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: transform 0.15s;
+}
+input[type='checkbox']:checked {
+  background: var(--jade);
+}
+input[type='checkbox']:checked::before {
+  transform: translateX(12px);
+}
+input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--jade);
+  outline-offset: 2px;
+}
+input[type='checkbox']:disabled {
+  cursor: default;
+}
+
+.all-sites {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+.all-sites button {
+  font: inherit;
+  padding: 4px 10px;
+  border: 1px solid var(--jade);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--jade);
+  cursor: pointer;
+}
+.note {
+  margin: 6px 0 0;
+  color: var(--note);
+  font-size: 12px;
+}
+
+.status {
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+  color: var(--note);
+}
+/* Nothing to report while the site is off: no empty band between two rules */
+.status:empty {
+  display: none;
+}

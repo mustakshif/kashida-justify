@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "playground", "site"]
+  "include": ["src", "tests", "playground", "site", "extension/src"]
 }
