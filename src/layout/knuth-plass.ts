@@ -32,6 +32,24 @@ const EXPANSIVE_SHORTFALL_DEMERIT = 60;
  * same line is already elongated, so long kashidas spread out instead of bunching up.
  */
 const EXPANSIVE_ADJACENT_PENALTY = 2.5;
+/**
+ * Space compression: Arabic marks word ends with letterforms, so spaces can tighten well
+ * below their natural width before words run together, and read better tight than wide.
+ * Up to GENTLE_GIVE of each space is nearly free: kashida may overshoot the measure by that
+ * much, so the remainder its discrete steps leave tightens the spaces rather than widening
+ * them. Past it, the cost grows with the square of what each space gives up, so packing an
+ * extra word in by tight spaces never crowds out kashida.
+ */
+const DEFAULT_MIN_SPACE_RATIO = 0.88;
+const GENTLE_GIVE = 0.12;
+const COMPRESS_DEMERIT = 250;
+/** Widening up to this ratio counts as a sub-tatweel remainder, nearly free. */
+const NEAR_FREE_SPACE_RATIO = 1.03;
+/**
+ * How far below the measure a compressed line is set (px), past the 0.5px soft-wrap margin,
+ * so the browser's `text-align: justify` only ever widens it by a fraction of a pixel.
+ */
+const COMPRESS_MARGIN = 0.6;
 
 const isAlternate = (o: StretchOption | null | undefined): boolean =>
   o?.quotaGroup === 'alternate';
@@ -294,8 +312,11 @@ export interface HangRoom {
 /**
  * Phase 2 (pure arithmetic): runs word-internal elastic Knuth-Plass DP over
  * a PreparedParagraph for `targetWidth`. Every non-last line strictly satisfies
- * `stretchedLineWidth <= targetWidth - 0.5`, where hanging punctuation (up to `hangRoom`,
- * unlimited when omitted) does not count toward the width.
+ * `stretchedLineWidth + gaps * min(0, extraWordSpacing) <= targetWidth - 0.5`: a line either
+ * fits at natural spacing (stretched by kashida, widened only by `text-align: justify`) or
+ * is a compressed line whose spaces tighten (to at most `minSpaceRatio`) by a negative
+ * `word-spacing`. Hanging punctuation (up to `hangRoom`, unlimited when omitted) does not
+ * count toward the width.
  */
 export function layoutParagraph(
   prepared: PreparedParagraph,
@@ -310,6 +331,16 @@ export function layoutParagraph(
   }
 
   const maxGentleSpaceRatio = options?.maxGentleSpaceRatio ?? 1.22;
+  const minSpaceRatio = Math.min(1, Math.max(0, options?.minSpaceRatio ?? DEFAULT_MIN_SPACE_RATIO));
+  /** Most each gap of a compressed line may give up (px). */
+  const shrinkPerGap = spaceWidth * (1 - minSpaceRatio);
+  /** Most each gap gives up nearly free, letting kashida overshoot the measure (px). */
+  const gentlePerGap = Math.min(shrinkPerGap, spaceWidth * GENTLE_GIVE);
+  /** Cost of tightening each space by `give` (a fraction of a space). */
+  const compressCost = (give: number): number =>
+    give <= GENTLE_GIVE
+      ? give * 6
+      : GENTLE_GIVE * 6 + (give - GENTLE_GIVE) * (give - GENTLE_GIVE) * COMPRESS_DEMERIT;
   const maxAlternatesPerLine = options?.maxAlternatesPerLine ?? 1;
   const safeGentleSpan = Math.max(0.08, maxGentleSpaceRatio - 1.0);
   const expansive = options?.stretchStyle === 'expansive';
@@ -368,12 +399,12 @@ export function layoutParagraph(
     const badnessRatio =
       gaps === 0 && spaceWidth > 0 ? (spaceWidth + residual) / spaceWidth : spaceRatio;
     if (gaps === 0 && residual <= 2) return 0; // single word filling its line: free
-    if (residual <= 3.5 || badnessRatio <= 1.12) {
+    if (residual <= 3.5 || badnessRatio <= NEAR_FREE_SPACE_RATIO) {
       // Sub-tatweel discrete quantization remainder: nearly free
       return Math.max(0, badnessRatio - 1.0) * 6;
     }
     // Macro unfilled space slack: penalize steeply to prevent white rivers
-    const excessRatio = Math.max(0, badnessRatio - 1.12);
+    const excessRatio = Math.max(0, badnessRatio - NEAR_FREE_SPACE_RATIO);
     return 1 + Math.pow(excessRatio / safeGentleSpan, 2.6) * 70;
   };
 
@@ -405,7 +436,7 @@ export function layoutParagraph(
   const prevBreak = new Int32Array((n + 1) * S).fill(-1);
   const prevState = new Int32Array((n + 1) * S).fill(-1);
   const lineMeta = new Array<{
-    /** null for plain lines: rebuilt from `slack` for the winning lines only */
+    /** null for plain lines: rebuilt from `slack` (the allocation budget) for the winning lines only */
     selectedOptions: Array<StretchOption | null> | null;
     slack: number;
     stretchedLineWidth: number;
@@ -456,9 +487,11 @@ export function layoutParagraph(
       // Width inside the measure: hanging punctuation sits outside it
       const fullLineW = baseWordsW + (prefGap[j - 1]! - prefGap[i]!) - hangStart;
 
-      // Soft-wrap invariant: multi-word lines must fit within targetWidth - 0.5. The bound
-      // with the widest possible end hang only grows with j, so past it no line fits.
-      if (wordCount > 1 && fullLineW - maxHangEnd > targetWidth - 0.5) {
+      // Soft-wrap invariant: multi-word lines must fit within targetWidth - 0.5 once their
+      // spaces are compressed as far as allowed. The bound with the widest possible end hang
+      // and the tightest spaces only grows with j (a word adds more than its gap can give
+      // up), so past it no line fits.
+      if (wordCount > 1 && fullLineW - maxHangEnd - gaps * shrinkPerGap > targetWidth - 0.5) {
         break;
       }
 
@@ -468,7 +501,10 @@ export function layoutParagraph(
       // Only a justified line reaches the end edge
       const hangEnd = isLastLine ? 0 : hangEndOf(j - 1);
       const baseLineW = fullLineW - hangEnd;
-      if (wordCount > 1 && baseLineW > targetWidth - 0.5) {
+      // Too wide at natural spacing: only a justified line may tighten its spaces to fit
+      const overflow = baseLineW - (targetWidth - COMPRESS_MARGIN);
+      const compressed = wordCount > 1 && baseLineW > targetWidth - 0.5;
+      if (compressed && (isLastLine || overflow > gaps * shrinkPerGap)) {
         if (forcedBreak) break;
         continue;
       }
@@ -505,11 +541,40 @@ export function layoutParagraph(
       if (baseDp === Infinity) continue;
       const at = j * S + fitness;
 
+      if (compressed) {
+        // No kashida on a line that is already too long: its spaces give up the overflow
+        const extraWordSpacing = -overflow / gaps;
+        const spaceRatio = spaceWidth > 0 ? (spaceWidth + extraWordSpacing) / spaceWidth : 1;
+        const totalCost = baseDp + 8 + compressCost(1 - spaceRatio) + shortfallCost(0);
+        if (totalCost < dp[at]!) {
+          dp[at] = totalCost;
+          prevBreak[at] = i;
+          prevState[at] = reachState[fitness]!;
+          lineMeta[at] = {
+            selectedOptions: new Array<StretchOption | null>(wordCount).fill(null),
+            slack,
+            stretchedLineWidth: baseLineW,
+            extraWordSpacing,
+            spaceRatio,
+            isLastLine: false,
+            hangStart,
+            hangEnd,
+          };
+        }
+        continue;
+      }
+
+      // Kashida may run past the measure by what the spaces give up nearly free (an
+      // overshooting line is set COMPRESS_MARGIN under the measure, not 0.5)
+      const gentle = gaps * gentlePerGap;
+      const budget = gentle > 0 ? slack + gentle - (COMPRESS_MARGIN - 0.5) : slack;
+
       // Exact pruning: even with every word at its widest option (as far as the soft-wrap
       // margin allows) and the lowest possible penalties, this line cannot beat the best
-      // way found so far to reach j, so the full allocation is skipped.
+      // way found so far to reach j, so the full allocation is skipped. (A residual below
+      // zero costs at least nothing, so the bound clamps it there.)
       const maxAdded =
-        slack <= 0.5 ? 0 : Math.min(slack - 0.5, prefMaxDelta[j]! - prefMaxDelta[i]!);
+        budget <= 0.5 ? 0 : Math.min(budget - 0.5, prefMaxDelta[j]! - prefMaxDelta[i]!);
       const lowerBound =
         baseDp +
         8 +
@@ -522,13 +587,13 @@ export function layoutParagraph(
       let addedWidth: number;
       let optionPenaltySum: number;
       if (prefAlternate[j]! - prefAlternate[i]! === 0) {
-        allocatePlainLine(words, i, j, slack, adjacentPenalty);
+        allocatePlainLine(words, i, j, budget, adjacentPenalty);
         addedWidth = plainAdded;
         optionPenaltySum = plainPenalty;
       } else {
         const allocation = allocateLineOptions(
           words.slice(i, j),
-          slack,
+          budget,
           maxAlternatesPerLine,
           adjacentPenalty
         );
@@ -538,14 +603,18 @@ export function layoutParagraph(
       }
 
       const stretchedLineWidth = baseLineW + addedWidth;
-      const residual = Math.max(0, targetWidth - stretchedLineWidth);
+      // Past the soft-wrap margin, the spaces take up the overshoot
+      const overshoot = stretchedLineWidth > targetWidth - 0.5;
+      const residual = overshoot
+        ? targetWidth - COMPRESS_MARGIN - stretchedLineWidth
+        : Math.max(0, targetWidth - stretchedLineWidth);
       const extraWordSpacing = gaps > 0 ? residual / gaps : 0;
       const spaceRatio =
         gaps > 0 && spaceWidth > 0
           ? (spaceWidth + extraWordSpacing) / spaceWidth
           : 1;
 
-      let badness = residualBadness(residual, gaps);
+      let badness = overshoot ? compressCost(1 - spaceRatio) : residualBadness(residual, gaps);
 
       // Weight Kashida usage gently so stretching via Kashida is strongly preferred over wide spaces
       badness += optionPenaltySum * 0.35;
@@ -558,7 +627,7 @@ export function layoutParagraph(
         prevState[at] = reachState[fitness]!;
         lineMeta[at] = {
           selectedOptions,
-          slack,
+          slack: budget,
           stretchedLineWidth,
           extraWordSpacing,
           spaceRatio,

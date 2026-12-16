@@ -4,6 +4,7 @@ const NUMBER_OPTIONS: Array<[string, keyof JustifyOptions]> = [
   ['max-width', 'maxKashidaWidth'],
   ['max-tatweels', 'maxTatweelsPerWord'],
   ['max-space-ratio', 'maxGentleSpaceRatio'],
+  ['min-space-ratio', 'minSpaceRatio'],
   ['max-alternates', 'maxAlternatesPerLine'],
 ];
 

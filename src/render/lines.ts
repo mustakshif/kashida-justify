@@ -207,11 +207,18 @@ function countWordSeparators(line: LineLayout): number {
 
 const EARLY_BREAK_ATTR = 'data-kashida-early-break';
 
+/** A line too wide at natural spacing, whose spaces the layout tightens to fit. */
+function isCompressed(line: LineLayout): boolean {
+  return !line.isLastLine && line.extraWordSpacing < 0;
+}
+
 /**
- * Lines whose next word would still fit (rare DP-chosen early breaks), as the browser would
- * see them in the widened layer: the pads of this line and the next word's start pad stay in
- * place (each edge's hang + pad = box). The next word's own end pad is left out: WebKit
- * ignores a word's trailing margin when testing whether the word fits.
+ * Lines the browser would not wrap where the solver did, so each is set in an inline span
+ * with its own `word-spacing` (see `padEarlyBreak`): compressed lines, and lines whose next
+ * word would still fit (rare DP-chosen early breaks), as the browser would see them in the
+ * widened layer: the pads of this line and the next word's start pad stay in place (each
+ * edge's hang + pad = box). The next word's own end pad is left out: WebKit ignores a word's
+ * trailing margin when testing whether the word fits.
  */
 export function earlyBreakLines(
   lines: LineLayout[],
@@ -221,6 +228,7 @@ export function earlyBreakLines(
 ): boolean[] {
   return lines.map((line, m) => {
     if (line.isLastLine || m === lines.length - 1) return false;
+    if (isCompressed(line)) return true;
     const nextLine = lines[m + 1]!;
     const nextWord = nextLine.words[0];
     if (!nextWord) return false;
@@ -238,14 +246,19 @@ export function earlyBreakLines(
   });
 }
 
-/** Pads an early-break line to the target width so the browser wraps where the solver did. */
+/**
+ * Sets a line's span to just under the target width so the browser wraps where the solver
+ * did: an early break is padded out to it, a compressed line tightened (negative residual)
+ * into it.
+ */
 function padEarlyBreak(
   span: HTMLElement,
   line: LineLayout,
   targetWidth: number,
   hostWordSpacing: number
 ): void {
-  const residual = Math.max(0, targetWidth - 0.6 - line.stretchedLineWidth);
+  const room = targetWidth - 0.6 - line.stretchedLineWidth;
+  const residual = isCompressed(line) ? room : Math.max(0, room);
   const separators = countWordSeparators(line);
   if (separators > 0) {
     span.style.wordSpacing = `${(hostWordSpacing + residual / separators).toFixed(2)}px`;
@@ -256,8 +269,8 @@ function padEarlyBreak(
 
 /**
  * Whether two layouts of the same prepared words render the same DOM, apart from the padding
- * of early-break lines (which follows the width): the same words on every line, the very
- * same stretch options, the same hangs. A new `prepare()` makes new options, so fonts and
+ * of early-break and compressed lines (which follows the width): the same words on every
+ * line, the very same stretch options, the same hangs, the same lines compressed. A new `prepare()` makes new options, so fonts and
  * option changes never compare equal.
  */
 export function sameRendering(a: LineLayout[], b: LineLayout[]): boolean {
@@ -269,7 +282,8 @@ export function sameRendering(a: LineLayout[], b: LineLayout[]): boolean {
       x.words.length !== y.words.length ||
       x.isLastLine !== y.isLastLine ||
       (x.hangStart ?? 0) !== (y.hangStart ?? 0) ||
-      (x.hangEnd ?? 0) !== (y.hangEnd ?? 0)
+      (x.hangEnd ?? 0) !== (y.hangEnd ?? 0) ||
+      isCompressed(x) !== isCompressed(y)
     ) {
       return false;
     }
@@ -300,9 +314,10 @@ export function repadEarlyBreaks(
 
 /**
  * Renders laid-out lines of one layer into `target` as a single soft-wrapping inline flow.
- * Lines whose next word would still fit (rare DP-chosen early breaks) are wrapped in an
- * inline `<span>` that pads the line to the target width so the browser wraps there too:
- * `word-spacing` when the line has separators, `margin-inline-end` for a single-word line.
+ * Compressed lines and lines whose next word would still fit (rare DP-chosen early breaks)
+ * are wrapped in an inline `<span>` that sets the line just under the target width so the
+ * browser wraps there too: `word-spacing` when the line has separators (negative on a
+ * compressed line), `margin-inline-end` for a single-word line.
  */
 export function renderLines(
   target: DocumentFragment,

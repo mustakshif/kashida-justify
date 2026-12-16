@@ -73,6 +73,12 @@ const kashidaSlider = document.getElementById(
   'kashidaSlider'
 ) as HTMLInputElement;
 const kashidaValue = document.getElementById('kashidaValue')!;
+const spaceSlider = document.getElementById('spaceSlider') as HTMLInputElement;
+const spaceValue = document.getElementById('spaceValue')!;
+const sizeSlider = document.getElementById('sizeSlider') as HTMLInputElement;
+const sizeValue = document.getElementById('sizeValue')!;
+const customTextGroup = document.getElementById('customTextGroup')!;
+const customText = document.getElementById('customText') as HTMLTextAreaElement;
 const xrayToggle = document.getElementById('xrayToggle') as HTMLInputElement;
 const stretchButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>('#stretchSwitch [data-stretch]')
@@ -115,7 +121,8 @@ function formatControllerStats(ctrl: JustifyController | null): string {
   const lines = ctrl.getLastLayout();
   let stretchedWords = 0;
   const alternateByTag = new Map<string, number>();
-  let maxRatio = 1;
+  let maxRatio = 0;
+  let minRatio = Infinity;
   for (const line of lines) {
     for (const opt of line.selectedOptions) {
       if (opt !== null) stretchedWords++;
@@ -124,8 +131,9 @@ function formatControllerStats(ctrl: JustifyController | null): string {
         alternateByTag.set(tag, (alternateByTag.get(tag) ?? 0) + 1);
       }
     }
-    if (!line.isLastLine && line.spaceRatio > maxRatio) {
-      maxRatio = line.spaceRatio;
+    if (!line.isLastLine && line.words.length > 1) {
+      maxRatio = Math.max(maxRatio, line.spaceRatio);
+      minRatio = Math.min(minRatio, line.spaceRatio);
     }
   }
   const alternateTotal = Array.from(alternateByTag.values()).reduce((a, b) => a + b, 0);
@@ -136,7 +144,11 @@ function formatControllerStats(ctrl: JustifyController | null): string {
         ? ` (${Array.from(alternateByTag.keys())[0]})`
         : '';
   const alternates = alternateSelect.value ? ` · ${alternateTotal} alternate${alternateTotal === 1 ? '' : 's'}${breakdown}` : '';
-  return `${lines.length} lines · ${stretchedWords} words stretched${alternates} · max word space ${maxRatio.toFixed(2)}×`;
+  const spaces =
+    minRatio === Infinity
+      ? ''
+      : ` · word space ${minRatio.toFixed(2)}–${maxRatio.toFixed(2)}×`;
+  return `${lines.length} lines · ${stretchedWords} words stretched${alternates}${spaces}`;
 }
 
 function updateStats(): void {
@@ -317,14 +329,26 @@ function applyTypographyStyles(): void {
   for (const el of [cDomTarget, singleDomTarget, nativeTarget, rightTarget]) {
     el.style.fontFamily = src.cssFamily;
     el.style.fontFeatureSettings = feat;
+    el.style.fontSize = `${sizeSlider.value}px`;
   }
+}
+
+/** Custom text as markup: escaped, with each line break kept as `<br>`. */
+function customHtml(): string {
+  const text = customText.value.trim();
+  if (!text) return '';
+  const escaped = text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  return escaped.replace(/\r?\n/g, '<br>');
 }
 
 function mountAll(): void {
   cDomCtrl?.destroy();
   singleDomCtrl?.destroy();
 
-  const html = SAMPLES[sampleSelect.value] ?? SAMPLES.richtext!;
+  const html =
+    sampleSelect.value === 'custom'
+      ? customHtml()
+      : (SAMPLES[sampleSelect.value] ?? SAMPLES.richtext!);
   cDomTarget.innerHTML = html;
   singleDomTarget.innerHTML = html;
   nativeTarget.innerHTML = html;
@@ -334,6 +358,8 @@ function mountAll(): void {
 
   const maxKashidaWidth = Number(kashidaSlider.value);
   kashidaValue.textContent = `${maxKashidaWidth.toFixed(2)}em`;
+  const minSpaceRatio = Number(spaceSlider.value);
+  spaceValue.textContent = `${minSpaceRatio.toFixed(2)}×`;
 
   const alternateFeatures = alternateSelect.value
     ? alternateSelect.value.split(',')
@@ -342,6 +368,7 @@ function mountAll(): void {
     mode: 'c-dom',
     stretchStyle,
     maxKashidaWidth,
+    minSpaceRatio,
     alternateFeatures,
     onLayout: () => updateStats(),
   });
@@ -349,6 +376,7 @@ function mountAll(): void {
     mode: 'single-dom',
     stretchStyle,
     maxKashidaWidth,
+    minSpaceRatio,
     alternateFeatures,
     onLayout: () => updateStats(),
   });
@@ -418,7 +446,37 @@ if (localFontsSupported()) {
   localFontsBtn.title = 'This browser does not support the Local Font Access API (needs Chromium 103+)';
 }
 
-sampleSelect.addEventListener('change', mountAll);
+sampleSelect.addEventListener('change', () => {
+  customTextGroup.hidden = sampleSelect.value !== 'custom';
+  if (sampleSelect.value === 'custom' && !customText.value) {
+    // Start from the first sample as plain text, ready to edit
+    customText.value = (SAMPLES.richtext ?? '').replace(/<[^>]+>/g, '');
+  }
+  mountAll();
+});
+
+let customTimer = 0;
+customText.addEventListener('input', () => {
+  clearTimeout(customTimer);
+  customTimer = window.setTimeout(mountAll, 200);
+});
+
+// Only the layout depends on it: no new measurement
+spaceSlider.addEventListener('input', () => {
+  const minSpaceRatio = Number(spaceSlider.value);
+  spaceValue.textContent = `${minSpaceRatio.toFixed(2)}×`;
+  cDomCtrl?.update({ minSpaceRatio });
+  singleDomCtrl?.update({ minSpaceRatio });
+  updateStats();
+});
+
+sizeSlider.addEventListener('input', () => {
+  sizeValue.textContent = `${sizeSlider.value}px`;
+  applyTypographyStyles();
+  cDomCtrl?.reprepare();
+  singleDomCtrl?.reprepare();
+  updateStats();
+});
 
 featureSelect.addEventListener('change', () => {
   customFeatureInput.disabled = featureSelect.value !== 'custom';

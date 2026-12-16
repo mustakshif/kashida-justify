@@ -83,7 +83,8 @@
       text-align: end;
     }
     select,
-    input[type='text'] {
+    input[type='text'],
+    textarea {
       width: 100%;
       min-width: 0;
       height: 30px;
@@ -162,6 +163,15 @@
       outline: 1.5px solid var(--jade);
       outline-offset: 1px;
     }
+    textarea {
+      height: auto;
+      padding: 8px 10px;
+      font: 400 16px/1.7 var(--ui);
+      resize: vertical;
+    }
+    /* Custom sample: the full width of the grid, shown only when the sample asks for it */
+    .custom-text { grid-column: 1 / -1; }
+    .custom-text[hidden] { display: none; }
     /* Status and channel: one fixed-height line, truncated rather than reflowing */
     .controls-foot {
       grid-column: 1 / -1;
@@ -263,6 +273,14 @@
         </span>
       </label>
 
+      <label class="control-group" title="Font size of every specimen">
+        <span>Font size</span>
+        <span class="row row-range">
+          <input id="sizeSlider" type="range" min="12" max="40" step="1" value="19" />
+          <strong id="sizeValue" class="readout">19px</strong>
+        </span>
+      </label>
+
       <label class="control-group">
         <span>Font</span>
         <span class="row row-font">
@@ -278,6 +296,7 @@
           <option value="tashkeel">Dense tashkeel (mark attachment)</option>
           <option value="bidi">Bidi (Arabic + Latin / digits)</option>
           <option value="shortRuns">Short joining runs (تاريخ / جديد / قانون)</option>
+          <option value="custom">Custom text…</option>
         </select>
       </label>
 
@@ -310,12 +329,25 @@
         </span>
       </label>
 
+      <label class="control-group" title="justify({ minSpaceRatio }): the narrowest a word space may become. Up to 12% is nearly free (it takes the kashida remainder instead of widening spaces); lower lets lines fit extra words by tighter spaces">
+        <span>Min word space</span>
+        <span class="row row-range">
+          <input id="spaceSlider" type="range" min="0.5" max="1" step="0.01" value="0.88" />
+          <strong id="spaceValue" class="readout">0.88×</strong>
+        </span>
+      </label>
+
       <label class="control-group">
         <span>X-Ray</span>
         <span class="row row-check">
           <input id="xrayToggle" type="checkbox" />
           <span>See through the two layers</span>
         </span>
+      </label>
+
+      <label class="control-group custom-text" id="customTextGroup" hidden>
+        <span>Custom text · plain text, a line break becomes &lt;br&gt;</span>
+        <textarea id="customText" rows="4" dir="rtl" lang="ar" spellcheck="false" placeholder="اكتب نصًا عربيًا أو الصقه هنا…"></textarea>
       </label>
 
       <div class="controls-foot">

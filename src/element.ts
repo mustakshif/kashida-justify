@@ -15,7 +15,7 @@ const ElementBase: typeof HTMLElement =
  * updating them); a justified copy is drawn in the element's shadow root and redrawn whenever
  * the children or the option attributes change.
  *
- * Attributes: `mode`, `max-width` (em), `max-tatweels`, `max-space-ratio`, `alternates`,
+ * Attributes: `mode`, `max-width` (em), `max-tatweels`, `max-space-ratio`, `min-space-ratio`, `alternates`,
  * `max-alternates`, `lazy` — the same as the `data-kashida-*` ones of `autoJustify()`.
  * Inherited styles (font, colour, line height, direction) reach the copy; page rules that
  * target descendants such as `kashida-text a` do not cross the shadow boundary, so style the

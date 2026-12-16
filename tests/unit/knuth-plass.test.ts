@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { layoutParagraph } from '../../src/layout/knuth-plass';
 import type { StyleProfile, TextMeasurer } from '../../src/measure/measurer';
 import { createTatweelProvider, nonArabicTail, prepareParagraph } from '../../src/measure/providers';
-import type { PreparedWord } from '../../src/types';
+import type { LineLayout, PreparedParagraph, PreparedWord } from '../../src/types';
 
 const dummyProfile: StyleProfile = {
   font: '16px Amiri',
@@ -45,6 +45,10 @@ const deterministicMeasurer: TextMeasurer = {
 const SAMPLE_40_WORDS =
   'تتميز الخطوط العربية بجمال اتصال حروفها وانسيابها على السطر، فلا تعتمد في ضبط الهوامش على توسيع الفراغات بين الكلمات فحسب، بل تستخدم الكشيدة لتمديد الوصلات المختارة بعناية تحفظ توازن الفقرة وتمنح القارئ تجربة بصرية مريحة ومتناسقة في كل سطر من الصفحة.';
 
+/** A line's width as rendered: natural spacing, tightened by a compressed line's span. */
+const setWidth = (line: LineLayout): number =>
+  line.stretchedLineWidth + (line.words.length - 1) * Math.min(0, line.extraWordSpacing);
+
 describe('knuth-plass solver', () => {
   it('enforces soft-wrap invariant and preserves all words across 200..600px widths', () => {
     const prepared = prepareParagraph(
@@ -72,7 +76,8 @@ describe('knuth-plass solver', () => {
         if (idx < lines.length - 1) {
           expect(line.isLastLine).toBe(false);
           if (line.words.length > 1) {
-            expect(line.stretchedLineWidth).toBeLessThanOrEqual(width - 0.5);
+            expect(setWidth(line)).toBeLessThanOrEqual(width - 0.5);
+            expect(line.spaceRatio).toBeGreaterThanOrEqual(0.88 - 1e-9);
           }
           totalNonLastLines++;
           if (line.spaceRatio > lineMaxRatio) lineMaxRatio = line.spaceRatio;
@@ -190,7 +195,7 @@ describe('layout quality', () => {
     };
   };
 
-  it('expansive style uses more and longer kashidas, never squeezing spaces', () => {
+  it('expansive style uses more and longer kashidas, tightening spaces only gently', () => {
     for (const width of [220, 320, 480]) {
       const compact = layoutParagraph(prepareParagraph(sample, dummyProfile, deterministicMeasurer), width);
       const expansiveOpts = { stretchStyle: 'expansive' as const };
@@ -203,9 +208,10 @@ describe('layout quality', () => {
       const e = stats(expansive);
       expect(e.added, `width ${width}`).toBeGreaterThan(m.added);
       expect(e.perWord, `width ${width}`).toBeGreaterThan(m.perWord);
-      expect(e.minRatio).toBeGreaterThanOrEqual(1);
+      // Kashida may overshoot by what spaces give up nearly free (12%), never packing words in
+      expect(e.minRatio).toBeGreaterThanOrEqual(0.88 - 1e-9);
       for (const line of expansive.slice(0, -1)) {
-        expect(line.stretchedLineWidth).toBeLessThanOrEqual(width - 0.5);
+        expect(setWidth(line)).toBeLessThanOrEqual(width - 0.5);
       }
     }
   });
@@ -234,5 +240,42 @@ describe('the gap after a Latin word', () => {
     const lines = layoutParagraph(prepared, w + 4.5 + 4.5 + 1);
     expect(lines.map((l) => l.words.length)).toEqual([2, 1]);
     expect(layoutParagraph(prepared, w + 4.5 + 6.2 + 1).map((l) => l.words.length)).toEqual([3]);
+  });
+});
+
+describe('space compression', () => {
+  const word = (w: number): PreparedWord => ({ raw: 'ب', isArabic: true, baseWidth: w, options: [] });
+  // Four 50px words and 5px spaces: 215px, 3.6px past a 212px measure (with its margins)
+  const prepared: PreparedParagraph = {
+    words: [word(50), word(50), word(50), word(50), word(50), word(50)],
+    spaceWidth: 5,
+    styleSignature: 't',
+  };
+
+  it('by default, tightens spaces by at most 12% to fit a word', () => {
+    // Fitting the fourth word needs spaces at 0.76: below the 0.88 default
+    expect(layoutParagraph(prepared, 212)[0]!.words.length).toBe(3);
+  });
+
+  it('tightens the spaces of a line that would not fit at natural spacing', () => {
+    const [first] = layoutParagraph(prepared, 212, { minSpaceRatio: 0.5 });
+    expect(first!.words.length).toBe(4);
+    expect(first!.extraWordSpacing).toBeCloseTo(-1.2, 5);
+    expect(first!.spaceRatio).toBeCloseTo(0.76, 5);
+    expect(setWidth(first!)).toBeLessThanOrEqual(212 - 0.5);
+  });
+
+  it('never tightens below minSpaceRatio, nor at all at 1', () => {
+    // Giving up 1.2px of a 5px space needs a ratio of 0.76
+    expect(layoutParagraph(prepared, 212, { minSpaceRatio: 0.8 })[0]!.words.length).toBe(3);
+    expect(layoutParagraph(prepared, 212, { minSpaceRatio: 1 })[0]!.words.length).toBe(3);
+  });
+
+  it('never tightens a last line', () => {
+    const lines = layoutParagraph({ ...prepared, words: prepared.words.slice(0, 4) }, 212, {
+      minSpaceRatio: 0.5,
+    });
+    expect(lines.length).toBe(2);
+    expect(lines.every((l) => l.extraWordSpacing >= 0)).toBe(true);
   });
 });

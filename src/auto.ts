@@ -23,7 +23,7 @@ export interface AutoJustifyHandle {
 
 /**
  * Per-element options from `data-kashida-*` attributes: `data-kashida-mode`,
- * `-max-width` (em), `-max-tatweels`, `-max-space-ratio`, `-alternates`, `-max-alternates`,
+ * `-max-width` (em), `-max-tatweels`, `-max-space-ratio`, `-min-space-ratio`, `-alternates`, `-max-alternates`,
  * `-lazy`. See `parseDeclarativeOptions`.
  */
 export function readDataOptions(el: Element): JustifyOptions {

@@ -63,7 +63,7 @@ test.describe('batched and lazy layout', () => {
             return {
               solverLines: lines.length,
               domLines: lineCount(ps[i]!),
-              fits: lines.every((l: any) => l.isLastLine || l.stretchedLineWidth <= width - 0.5),
+              fits: lines.every((l: any) => l.isLastLine || l.stretchedLineWidth + (l.words.length - 1) * Math.min(0, l.extraWordSpacing) <= width - 0.5),
             };
           });
 
@@ -131,7 +131,11 @@ test.describe('batched and lazy layout', () => {
         host.style.width = '320px';
         await frames(3);
         const farStillUntouched = !isRendered(far);
-        const nearWidthAfterResize = ctrls[0].getLastLayout()[0]?.stretchedLineWidth ?? 0;
+        const first = ctrls[0].getLastLayout()[0];
+        // As set: natural width, tightened on a compressed line
+        const nearWidthAfterResize = first
+          ? first.stretchedLineWidth + (first.words.length - 1) * Math.min(0, first.extraWordSpacing)
+          : 0;
 
         // A rendered paragraph that scrolls far away and is resized catches up on return
         far.scrollIntoView();
@@ -139,7 +143,7 @@ test.describe('batched and lazy layout', () => {
         const farRenderedOnScroll = isRendered(far);
         const farFits = ctrls[59]
           .getLastLayout()
-          .every((l: any) => l.isLastLine || l.stretchedLineWidth <= 320 - 0.5);
+          .every((l: any) => l.isLastLine || l.stretchedLineWidth + (l.words.length - 1) * Math.min(0, l.extraWordSpacing) <= 320 - 0.5);
         const firstBefore = ctrls[0].getLastLayout().length;
         host.style.width = '240px';
         await frames(3);
@@ -148,7 +152,7 @@ test.describe('batched and lazy layout', () => {
         await frames(4);
         const firstFitsAfterReturn = ctrls[0]
           .getLastLayout()
-          .every((l: any) => l.isLastLine || l.stretchedLineWidth <= 240 - 0.5);
+          .every((l: any) => l.isLastLine || l.stretchedLineWidth + (l.words.length - 1) * Math.min(0, l.extraWordSpacing) <= 240 - 0.5);
         const firstRelaidAfterReturn = ctrls[0].getLastLayout().length > firstBefore;
 
         ctrls.forEach((c: any) => c.destroy());

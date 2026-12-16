@@ -82,14 +82,16 @@ describe('hanging punctuation in the solver', () => {
   };
 
   it('keeps a word on the line when only its punctuation passes the edge', () => {
-    const lines = layoutParagraph(prepared, 212);
+    // Spaces kept at their natural width: no tightening helps the fourth word fit
+    const lines = layoutParagraph(prepared, 212, { minSpaceRatio: 1 });
     expect(lines[0]!.words.length).toBe(4);
     expect(lines[0]!.hangEnd).toBe(4);
     expect(lines[0]!.stretchedLineWidth).toBeLessThanOrEqual(212 - 0.5);
   });
 
   it('hangs only as far as the room allows, and not at all when turned off', () => {
-    expect(layoutParagraph(prepared, 212, undefined, { start: 0, end: 2 })[0]!.words.length).toBe(3);
-    expect(layoutParagraph(prepared, 212, { hangingPunctuation: false })[0]!.words.length).toBe(3);
+    const natural = { minSpaceRatio: 1 };
+    expect(layoutParagraph(prepared, 212, natural, { start: 0, end: 2 })[0]!.words.length).toBe(3);
+    expect(layoutParagraph(prepared, 212, { ...natural, hangingPunctuation: false })[0]!.words.length).toBe(3);
   });
 });

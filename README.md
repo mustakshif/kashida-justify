@@ -59,6 +59,7 @@ Available `data-kashida-*` attributes:
 - `data-kashida-max-width`: number in `em` (e.g. `"1.5"`)
 - `data-kashida-max-tatweels`: integer hard cap per word
 - `data-kashida-max-space-ratio`: number (default `"1.22"`)
+- `data-kashida-min-space-ratio`: number (default `"0.88"`)
 - `data-kashida-alternates`: comma- or space-separated OpenType tags (e.g. `"jalt cswh"`)
 - `data-kashida-max-alternates`: integer per line (default `"1"`)
 - `data-kashida-lazy`: `"true"` | `"false"`
@@ -107,7 +108,7 @@ import 'kashida-justify/element';
 </kashida-text>
 ```
 
-Supports the same declarative attributes without the `data-kashida-` prefix (`mode`, `stretch`, `hanging`, `max-width`, `max-tatweels`, `max-space-ratio`, `alternates`, `max-alternates`, `lazy`). Inherited typography properties (`font`, `color`, `line-height`, `direction`) cascade into the shadow root; style the inner container via `kashida-text::part(text)`.
+Supports the same declarative attributes without the `data-kashida-` prefix (`mode`, `stretch`, `hanging`, `max-width`, `max-tatweels`, `max-space-ratio`, `min-space-ratio`, `alternates`, `max-alternates`, `lazy`). Inherited typography properties (`font`, `color`, `line-height`, `direction`) cascade into the shadow root; style the inner container via `kashida-text::part(text)`.
 
 ### 4. Low-Level / Headless Primitives
 
@@ -133,7 +134,8 @@ import {
 | `hangingPunctuation` | `boolean` | `true` | Clip-aware optical hanging punctuation at line edges. |
 | `maxKashidaWidth` | `number` | `1.25` (`2` in `expansive`) | Maximum per-word elongation via `U+0640` in `em`. |
 | `maxTatweelsPerWord` | `number` | derived (16 / 26, max 40) | Hard upper bound on `U+0640` characters generated per word. |
-| `maxGentleSpaceRatio` | `number` | `1.22` | Space multiplier threshold before cubic badness penalties apply. |
+| `maxGentleSpaceRatio` | `number` | `1.22` | Space multiplier threshold before cubic badness penalties apply (only lines with nothing left to elongate widen their spaces). |
+| `minSpaceRatio` | `number` | `0.88` | Narrowest an inter-word space may become. Up to 12% of each space is given up nearly free, so the kashida remainder tightens spaces instead of widening them. Lower values (e.g. `0.5`) also fit extra words by tighter spaces, for denser setting with less kashida; `1` disables compression. |
 | `alternateFeatures` | `string \| string[]` | `undefined` | Explicit OpenType feature tags (e.g. `['jalt', 'cswh']`) to try per word. |
 | `maxAlternatesPerLine` | `number` | `1` | Maximum words per line allowed to use an `alternateFeatures` variant. |
 | `observeResize` | `boolean` | `true` | Attach shared `ResizeObserver` to re-layout on width changes. |
@@ -142,7 +144,7 @@ import {
 
 ### Choosing a `stretchStyle`
 
-- **`compact` (default)** — Follows the restrained tradition of Arabic prose manuscripts and hot-metal book typesetting, where good justification stays unobtrusive. Lines pack naturally and kashida absorbs only the small remainder that would otherwise widen inter-word spaces. Use this for body copy, news, documentation, mixed bidi text, and any geometric sans-serif typeface (such as Cairo, IBM Plex Sans Arabic, or Noto Sans Arabic).
+- **`compact` (default)** — Follows the restrained tradition of Arabic prose manuscripts and hot-metal book typesetting, where good justification stays unobtrusive. Lines pack naturally and kashida absorbs the remainder that would otherwise widen inter-word spaces, overshooting slightly so spaces tighten a little rather than open up. Use this for body copy, news, documentation, mixed bidi text, and any geometric sans-serif typeface (such as Cairo, IBM Plex Sans Arabic, or Noto Sans Arabic).
 - **`expansive`** — Reserves ~13% of each line's measure for longer, staggered elongations (defaulting `maxKashidaWidth` to `2em` and penalizing adjacent stretched words), typically adding a few lines to the paragraph. Rather than mimicking standard prose books, it evokes the deliberate, slow-paced horizontal rhythm of Quranic calligraphy, rubricated epigraphs, and editorial display blocks. Reach for it on pull quotes, lead-ins, narrow multi-column layouts where tight packing causes jarring density swings, or specimen and cultural pages—paired with a calligraphic Naskh or Ruqʿah typeface (such as Amiri or Scheherazade New) and `alternateFeatures` (`jalt`/`cswh`) where the font provides them. Avoid it on flat geometric sans-serifs, where long horizontal bars visually split words in two.
 
 ---

@@ -48,13 +48,20 @@ export interface LineLayout {
   words: PreparedWord[];
   /** Parallel to `words`; `null` keeps the word unstretched, otherwise the chosen `StretchOption`. */
   selectedOptions: Array<StretchOption | null>;
-  /** Total line width in px at `word-spacing: 0` with selected options applied (excluding hanging punctuation). */
+  /**
+   * Total line width in px at `word-spacing: 0` with selected options applied (excluding
+   * hanging punctuation). Exceeds the measure on a compressed line, whose negative
+   * `extraWordSpacing` brings it back within.
+   */
   stretchedLineWidth: number;
   /** Width hanging past the line-start edge (px), omitted when zero. */
   hangStart?: number;
   /** Width hanging past the line-end edge (px), omitted when zero. */
   hangEnd?: number;
-  /** Extra spacing per gap distributed by `text-align: justify` or an early-break inline span (px). */
+  /**
+   * Extra spacing per gap (px): distributed by `text-align: justify` or an early-break inline
+   * span, or negative on a compressed line (set by its inline span).
+   */
   extraWordSpacing: number;
   /** Effective space multiplier: `(spaceWidth + extraWordSpacing) / spaceWidth`. */
   spaceRatio: number;
@@ -86,7 +93,7 @@ export interface JustifyOptions {
    * Justification rhythm: `'compact'` (default) packs words tightly and uses kashida for small
    * remainders; `'expansive'` leaves ~13% of the measure for longer, staggered calligraphic
    * elongations (defaulting `maxKashidaWidth` to `2em`), typically adding a few lines.
-   * Inter-word spaces are never compressed below their natural width.
+   * `'expansive'` seldom compresses spaces (see `minSpaceRatio`): it would rather elongate.
    */
   stretchStyle?: 'compact' | 'expansive';
   /**
@@ -97,6 +104,17 @@ export interface JustifyOptions {
   hangingPunctuation?: boolean;
   /** Gentle inter-word space expansion threshold before cubic penalties kick in. Default: `1.22`. */
   maxGentleSpaceRatio?: number;
+  /**
+   * Narrowest an inter-word space may become, as a multiple of its natural width.
+   * Default: `0.88`. Arabic marks word ends with letterforms, so tight spaces read better
+   * than wide ones. Up to 12% of each space is given up nearly free: kashida may overshoot
+   * the measure by that much, so the remainder its steps leave tightens spaces instead of
+   * widening them, and a line a little too long may keep its last word. Lower values (`0.5`,
+   * say, for dense old-print setting with less kashida) let lines fit extra words by
+   * tightening further, at a cost growing with the square of what each space gives up.
+   * `1` disables compression.
+   */
+  minSpaceRatio?: number;
   /** Automatically attach a shared `ResizeObserver` to re-layout on width changes. Default: `true`. */
   observeResize?: boolean;
   /**
