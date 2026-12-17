@@ -181,7 +181,7 @@ test('measures a mixed-direction word in the DOM sandbox at its own width', asyn
   for (const [dom, measured] of result) expect(Math.abs(measured - dom)).toBeLessThan(0.3);
 });
 
-test('measures a word opening with punctuation as it renders after an Arabic word', async ({
+test('measures a word opening with punctuation as it renders between Arabic words', async ({
   page,
 }) => {
   await page.goto('/');

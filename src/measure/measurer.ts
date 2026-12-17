@@ -182,12 +182,12 @@ function scriptClass(s: string): ScriptClass {
   return LETTER_BESIDE_PUNCT.test(s) ? 'arabic-punct' : 'arabic';
 }
 
-// A non-Arabic word opening with punctuation or a symbol. Browsers give that leading
-// character the script of the text before it, so after an Arabic word «(1.25em).» takes the
-// font's Arabic parentheses: Amiri 130px against 111px on its own, Adobe Naskh 93 against
-// 88, and the line overflowed.
+// A non-Arabic word opening with punctuation or a symbol. Browsers give such characters the
+// script of the text around them, so between Arabic words «(1.25em).» takes the font's
+// Arabic parentheses: Amiri 130px against 111px on its own, Adobe Naskh 93 against 88, and
+// the line overflowed. Chromium looks at the text before; Firefox also at the text after.
 const NEUTRAL_LEAD = /^[\p{P}\p{S}]/u;
-const ARABIC_CONTEXT = '\u0628 ';
+const ARABIC_NEIGHBOUR = '\u0628';
 
 function contextSensitive(s: string): boolean {
   return NEUTRAL_LEAD.test(s) && NON_ARABIC_TEXT.test(s);
@@ -401,14 +401,14 @@ export function createBrowserMeasurer(): TextMeasurer {
 
     const frag = document.createDocumentFragment();
     const spans: HTMLSpanElement[] = new Array(strings.length);
-    // Second reading of context-sensitive words, after an Arabic word; each reading sits in
+    // Second reading of context-sensitive words, between Arabic words; each reading sits in
     // an inline-block of its own so the batch's other words cannot lend it their script
     const inContext = new Map<number, HTMLSpanElement>();
-    const ownContext = (span: HTMLSpanElement, before: string): HTMLSpanElement => {
+    const ownContext = (span: HTMLSpanElement, arabicAround: boolean): HTMLSpanElement => {
       const box = document.createElement('span');
       box.style.display = 'inline-block';
-      if (before) box.appendChild(document.createTextNode(before));
-      box.appendChild(span);
+      if (arabicAround) box.append(`${ARABIC_NEIGHBOUR} `, span, ` ${ARABIC_NEIGHBOUR}`);
+      else box.append(span);
       return box;
     };
     for (let i = 0; i < strings.length; i++) {
@@ -424,13 +424,13 @@ export function createBrowserMeasurer(): TextMeasurer {
       if (i > 0) frag.appendChild(document.createTextNode(' '));
       if (contextSensitive(strings[i]!)) {
         const after = span.cloneNode(true) as HTMLSpanElement;
-        // Not isolated: Firefox would then deny it the Arabic word's script. Alone in its box
-        // after one Arabic letter, the word stays in one piece without isolation.
+        // Not isolated: Firefox would then deny it the Arabic words' script. Alone in its box
+        // between two Arabic letters, the word stays in one piece without isolation.
         after.style.unicodeBidi = 'normal';
         inContext.set(i, after);
-        frag.appendChild(ownContext(span, ''));
+        frag.appendChild(ownContext(span, false));
         frag.appendChild(document.createTextNode(' '));
-        frag.appendChild(ownContext(after, ARABIC_CONTEXT));
+        frag.appendChild(ownContext(after, true));
       } else {
         frag.appendChild(span);
       }
