@@ -556,8 +556,6 @@ function setActive(i: number): void {
 /**
  * Sets the slip under the trigger, inside the note's column (flush with the note on narrow
  * screens), no taller than the window leaves below it; with too little room it opens above.
- * On wide screens the slip is fixed (style.css), so it is set in viewport terms; on narrow
- * ones it is absolute, against the note.
  */
 function placeSlip(): void {
   const note = faceNote.getBoundingClientRect();
@@ -570,13 +568,10 @@ function placeSlip(): void {
   const below = innerHeight - t.bottom - gap - 12;
   const above = t.top - bar.getBoundingClientRect().bottom - gap - 12;
   const up = below < Math.min(cap, 220) && above > below;
-  const origin = narrow
-    ? { left: note.left, top: note.top, bottom: note.bottom }
-    : { left: 0, top: 0, bottom: root.clientHeight };
   slip.style.maxHeight = `${Math.max(160, Math.min(cap, up ? above : below))}px`;
-  slip.style.left = `${note.left - origin.left + left}px`;
-  slip.style.top = up ? 'auto' : `${t.bottom - origin.top + gap}px`;
-  slip.style.bottom = up ? `${origin.bottom - t.top + gap}px` : 'auto';
+  slip.style.left = `${left}px`;
+  slip.style.top = up ? 'auto' : `${t.bottom - note.top + gap}px`;
+  slip.style.bottom = up ? `${note.bottom - t.top + gap}px` : 'auto';
 }
 
 function openSlip(): void {
@@ -656,25 +651,53 @@ slip.addEventListener('focusout', (e) => {
   if (to && !slip.contains(to) && to !== faceTrigger) closeSlip(false);
 });
 window.addEventListener('resize', () => !slip.hidden && placeSlip());
-// Fixed on wide screens, the slip follows its trigger as the page or the notes' own column
-// scrolls; once the trigger has scrolled out of that column's view, it closes
-const notesCol = document.querySelector<HTMLElement>('.notes')!;
-let slipQueued = false;
-const followTrigger = (): void => {
-  if (slip.hidden || slipQueued) return;
-  slipQueued = true;
-  requestAnimationFrame(() => {
-    slipQueued = false;
-    if (slip.hidden) return;
-    const col = notesCol.getBoundingClientRect();
-    const t = faceTrigger.getBoundingClientRect();
-    const wide = matchMedia('(min-width: 901px)').matches;
-    if (wide && (t.bottom < col.top || t.top > col.bottom)) closeSlip(false);
-    else placeSlip();
+
+/* ── Wide screens: the marginalia stack as the text scrolls (style.css) ──
+   Each note sticks under the title rule, lower by the notes stuck above it, so the next one
+   to come up rests beneath them; each also keeps room below for the notes after it, so the
+   stack leaves with the text and its foot ends on the last paragraph's last line. Taller
+   than the window, the whole stack sits higher by the overflow: the earliest notes then go
+   up with their text and the stack's foot stays in view, so nothing scrolls on its own. */
+const notes = [...document.querySelectorAll<HTMLElement>('.body .note')];
+const notesBody = document.getElementById('body')!;
+const STACK_GAP = 28; // between one note's foot and the next note's number
+const STACK_FOOT = 24; // kept clear at the bottom of the window
+let stackQueued = false;
+function stackNotes(): void {
+  stackQueued = false;
+  if (!matchMedia('(min-width: 901px)').matches) {
+    for (const n of notes) n.style.removeProperty('--stick-top'), n.style.removeProperty('--stick-room');
+    notesBody.style.removeProperty('grid-template-rows');
+    return;
+  }
+  const head = parseFloat(getComputedStyle(titleRule).top) + 24; // under the title rule
+  // Each note's full height, its number (out of flow, above the title) included
+  const sized = notes.map((n) => {
+    const lift = n.getBoundingClientRect().top - n.querySelector('.note-no')!.getBoundingClientRect().top;
+    return { n, lift, box: n.offsetHeight, tall: n.offsetHeight + lift };
   });
+  const total = sized.reduce((a, s) => a + s.tall, 0) + STACK_GAP * (notes.length - 1);
+  const over = Math.max(0, total - (innerHeight - head - STACK_FOOT));
+  // Each note runs to the last paragraph, so its own row is sized by the paragraph alone:
+  // hold each row at least as tall as its note (and the slack baseline alignment takes),
+  // so that at rest a note never reaches into the next section
+  notesBody.style.gridTemplateRows = sized.map((s) => `minmax(${s.box + 24}px, auto)`).join(' ');
+  let above = 0;
+  for (const s of sized) {
+    s.n.style.setProperty('--stick-top', `${head - over + above + s.lift}px`);
+    s.n.style.setProperty('--stick-room', `${total - above - s.tall}px`);
+    above += s.tall + STACK_GAP;
+  }
+}
+const queueStack = (): void => {
+  if (stackQueued) return;
+  stackQueued = true;
+  requestAnimationFrame(stackNotes);
 };
-window.addEventListener('scroll', followTrigger, { passive: true });
-notesCol.addEventListener('scroll', followTrigger, { passive: true });
+const stackObserver = new ResizeObserver(queueStack);
+for (const n of notes) stackObserver.observe(n);
+window.addEventListener('resize', queueStack);
+queueStack();
 
 /* ── Alignment: the four words in note 01 (CSS justify, CSS right, compact, expansive) ── */
 
