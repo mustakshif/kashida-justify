@@ -556,6 +556,8 @@ function setActive(i: number): void {
 /**
  * Sets the slip under the trigger, inside the note's column (flush with the note on narrow
  * screens), no taller than the window leaves below it; with too little room it opens above.
+ * On wide screens the slip is fixed (style.css), so it is set in viewport terms; on narrow
+ * ones it is absolute, against the note.
  */
 function placeSlip(): void {
   const note = faceNote.getBoundingClientRect();
@@ -568,10 +570,13 @@ function placeSlip(): void {
   const below = innerHeight - t.bottom - gap - 12;
   const above = t.top - bar.getBoundingClientRect().bottom - gap - 12;
   const up = below < Math.min(cap, 220) && above > below;
+  const origin = narrow
+    ? { left: note.left, top: note.top, bottom: note.bottom }
+    : { left: 0, top: 0, bottom: root.clientHeight };
   slip.style.maxHeight = `${Math.max(160, Math.min(cap, up ? above : below))}px`;
-  slip.style.left = `${left}px`;
-  slip.style.top = up ? 'auto' : `${t.bottom - note.top + gap}px`;
-  slip.style.bottom = up ? `${note.bottom - t.top + gap}px` : 'auto';
+  slip.style.left = `${note.left - origin.left + left}px`;
+  slip.style.top = up ? 'auto' : `${t.bottom - origin.top + gap}px`;
+  slip.style.bottom = up ? `${origin.bottom - t.top + gap}px` : 'auto';
 }
 
 function openSlip(): void {
@@ -651,6 +656,25 @@ slip.addEventListener('focusout', (e) => {
   if (to && !slip.contains(to) && to !== faceTrigger) closeSlip(false);
 });
 window.addEventListener('resize', () => !slip.hidden && placeSlip());
+// Fixed on wide screens, the slip follows its trigger as the page or the notes' own column
+// scrolls; once the trigger has scrolled out of that column's view, it closes
+const notesCol = document.querySelector<HTMLElement>('.notes')!;
+let slipQueued = false;
+const followTrigger = (): void => {
+  if (slip.hidden || slipQueued) return;
+  slipQueued = true;
+  requestAnimationFrame(() => {
+    slipQueued = false;
+    if (slip.hidden) return;
+    const col = notesCol.getBoundingClientRect();
+    const t = faceTrigger.getBoundingClientRect();
+    const wide = matchMedia('(min-width: 901px)').matches;
+    if (wide && (t.bottom < col.top || t.top > col.bottom)) closeSlip(false);
+    else placeSlip();
+  });
+};
+window.addEventListener('scroll', followTrigger, { passive: true });
+notesCol.addEventListener('scroll', followTrigger, { passive: true });
 
 /* ── Alignment: the four words in note 01 (CSS justify, CSS right, compact, expansive) ── */
 

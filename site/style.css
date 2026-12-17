@@ -200,20 +200,37 @@ body { position: relative; }
 
 .body {
   display: grid;
-  gap: 52px;
-  max-width: var(--frame);
-  margin: 0 auto;
-}
-.sec {
-  display: grid;
   grid-template-columns: var(--tracks);
   justify-content: center;
   column-gap: var(--gutter);
-  /* The note's title sits on the paragraph's first baseline */
-  align-items: baseline;
+  row-gap: 52px;
+  max-width: var(--frame);
+  margin: 0 auto;
+}
+.sec { grid-column: 2; min-width: 0; }
+/* The marginalia stay in view while the text scrolls: one column beside all four sections,
+   stuck under the title rule. They stack when the window is tall enough to hold them all,
+   and the column scrolls on its own when it is not */
+.notes {
+  grid-column: 1;
+  grid-row: 1 / span 4; /* the four sections, so it sticks until the last one has passed */
+  align-self: start;
+  position: sticky;
+  top: calc(var(--bar-h) + 24px);
+  z-index: 2; /* over the hairlines, under the title rule and the bar */
+  max-height: calc(100dvh - var(--bar-h) - 48px);
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+  display: grid;
+  gap: 40px;
+  /* Room for the first number, which sits above its title, and on the sides for the
+     keyword chips and focus rings. The margins take that room back: the notes keep the
+     column's edges, and at rest the first title starts level with the first paragraph */
+  padding: 20px 6px 4px;
+  margin: -20px -6px 0;
 }
 .note {
-  grid-column: 1;
   justify-self: end;
   max-width: 300px;
   display: grid;
@@ -235,7 +252,6 @@ body { position: relative; }
 
 .align-start :is(.ar, .title h1) { text-align: start; }
 .ar {
-  grid-column: 2;
   margin: 0;
   font-family: var(--ar);
   font-size: var(--ar-size);
@@ -462,6 +478,9 @@ body { position: relative; }
   text-align: start;
   overflow: hidden;
 }
+/* Fixed on wide screens, set in viewport terms (main.ts), so the notes' scrolling column
+   never clips it; absolute against its note on narrow ones */
+.slip { position: fixed; }
 .slip[hidden] { display: none; }
 .slip-search {
   font: inherit;
@@ -541,14 +560,19 @@ body { position: relative; }
   .title > * { grid-column: 1; }
   .title h1 { font-size: 42px; }
   .title .title-sub { font-size: 16px; }
-  .body { gap: 48px; }
-  .sec, .rails { grid-template-columns: minmax(0, var(--measure)); justify-content: center; }
-  .sec { row-gap: 14px; }
-  .ar, .rail, .rails::after { grid-column: 1; }
-  /* Marginalia follow their paragraph */
+  .body, .rails { grid-template-columns: minmax(0, var(--measure)); justify-content: center; }
+  .body { row-gap: 0; }
+  .sec, .rail, .rails::after { grid-column: 1; }
+  /* Marginalia follow their paragraph: the column dissolves, and each note is ordered
+     after its own section (one pair of rules per section) */
+  .notes { display: contents; }
+  .sec:nth-of-type(1) { order: 1; } .note:nth-child(1) { order: 2; }
+  .sec:nth-of-type(2) { order: 3; } .note:nth-child(2) { order: 4; }
+  .sec:nth-of-type(3) { order: 5; } .note:nth-child(3) { order: 6; }
+  .sec:nth-of-type(4) { order: 7; } .note:nth-child(4) { order: 8; }
+  .sec ~ .sec { margin-top: 48px; }
   .note {
-    grid-column: 1;
-    grid-row: 2;
+    margin-top: 14px;
     justify-self: stretch;
     max-width: none;
     text-align: left;
@@ -557,8 +581,8 @@ body { position: relative; }
     gap: 3px;
   }
   .note b { font-size: 15px; }
-  .sec { align-items: start; }
   .note-no { position: static; }
+  .slip { position: absolute; }
   /* The side margin is only 16px here: keep the hit area inside it */
   .rail { width: 24px; margin-left: -12px; }
   .rail::before { left: 12px; }
