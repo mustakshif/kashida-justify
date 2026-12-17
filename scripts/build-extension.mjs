@@ -1,10 +1,8 @@
 // Builds the browser extension into extension/dist/chrome and extension/dist/firefox, the
 // folders to load unpacked (Chromium: chrome://extensions → Load unpacked; Firefox:
-// about:debugging → Load Temporary Add-on, pick manifest.json). The two differ only in the
-// manifest: Chromium runs the background as a service worker and rejects
-// `background.scripts`; Firefox runs it as an event page and needs a gecko id. Each script
-// is its own classic IIFE bundle: content scripts and the popup cannot be ES modules
-// everywhere, and the library is bundled in from src/.
+// about:debugging → Load Temporary Add-on, pick manifest.json), and zips each into
+// extension/dist/kashida-justify-{chrome,firefox}.zip for store submission.
+import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { build } from 'vite';
@@ -48,4 +46,14 @@ manifest.browser_specific_settings = {
   gecko: { id: 'kashida-justify@extension', strict_min_version: '128.0' },
 };
 writeFileSync(resolve(firefox, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-console.log(`extension built: ${out}, ${firefox}`);
+
+function zipDir(dir, zipPath) {
+  execFileSync('zip', ['-rq', zipPath, '.', '-x', '*.DS_Store'], { cwd: dir });
+}
+
+const chromeZip = resolve(dist, 'kashida-justify-chrome.zip');
+const firefoxZip = resolve(dist, 'kashida-justify-firefox.zip');
+zipDir(out, chromeZip);
+zipDir(firefox, firefoxZip);
+
+console.log(`extension built:\n  ${chromeZip}\n  ${firefoxZip}`);
