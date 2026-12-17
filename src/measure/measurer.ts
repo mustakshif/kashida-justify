@@ -424,6 +424,9 @@ export function createBrowserMeasurer(): TextMeasurer {
       if (i > 0) frag.appendChild(document.createTextNode(' '));
       if (contextSensitive(strings[i]!)) {
         const after = span.cloneNode(true) as HTMLSpanElement;
+        // Not isolated: Firefox would then deny it the Arabic word's script. Alone in its box
+        // after one Arabic letter, the word stays in one piece without isolation.
+        after.style.unicodeBidi = 'normal';
         inContext.set(i, after);
         frag.appendChild(ownContext(span, ''));
         frag.appendChild(document.createTextNode(' '));
