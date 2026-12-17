@@ -182,6 +182,17 @@ function scriptClass(s: string): ScriptClass {
   return LETTER_BESIDE_PUNCT.test(s) ? 'arabic-punct' : 'arabic';
 }
 
+// A non-Arabic word opening with punctuation or a symbol. Browsers give that leading
+// character the script of the text before it, so after an Arabic word «(1.25em).» takes the
+// font's Arabic parentheses: Amiri 130px against 111px on its own, Adobe Naskh 93 against
+// 88, and the line overflowed.
+const NEUTRAL_LEAD = /^[\p{P}\p{S}]/u;
+const ARABIC_CONTEXT = '\u0628 ';
+
+function contextSensitive(s: string): boolean {
+  return NEUTRAL_LEAD.test(s) && NON_ARABIC_TEXT.test(s);
+}
+
 /**
  * Short probes for every letter/punctuation boundary in `strings`, the letter kept in its
  * in-word form by a Tatweel on its far side (e.g. «ـر،» for «السطر،»). A sample of whole
@@ -292,7 +303,13 @@ export function createBrowserMeasurer(): TextMeasurer {
       ctx.font = profile.font;
       if ('lang' in ctx) (ctx as { lang: string }).lang = profile.lang ?? '';
       const byClass = new Map<string, string[]>();
+      const toDom: string[] = [];
       for (const str of uncached) {
+        // Canvas has no text before the word, so it cannot give the Arabic-context width
+        if (contextSensitive(str)) {
+          toDom.push(str);
+          continue;
+        }
         const key = `${profile.styleSignature}\0${scriptClass(str)}`;
         const list = byClass.get(key);
         if (list) list.push(str);
@@ -321,7 +338,6 @@ export function createBrowserMeasurer(): TextMeasurer {
         });
       }
 
-      const toDom: string[] = [];
       for (const [key, list] of byClass) {
         if (canvasTrusted.get(key)) {
           for (const str of list) {
@@ -342,6 +358,12 @@ export function createBrowserMeasurer(): TextMeasurer {
           cache.set(`${profile.styleSignature}\0${str}`, w);
           result.set(str, w);
         }
+      }
+      for (const str of toDom) {
+        if (!contextSensitive(str)) continue;
+        const w = domWidths.get(str)!;
+        cache.set(`${profile.styleSignature}\0${str}`, w);
+        result.set(str, w);
       }
       return result;
     }
@@ -379,6 +401,16 @@ export function createBrowserMeasurer(): TextMeasurer {
 
     const frag = document.createDocumentFragment();
     const spans: HTMLSpanElement[] = new Array(strings.length);
+    // Second reading of context-sensitive words, after an Arabic word; each reading sits in
+    // an inline-block of its own so the batch's other words cannot lend it their script
+    const inContext = new Map<number, HTMLSpanElement>();
+    const ownContext = (span: HTMLSpanElement, before: string): HTMLSpanElement => {
+      const box = document.createElement('span');
+      box.style.display = 'inline-block';
+      if (before) box.appendChild(document.createTextNode(before));
+      box.appendChild(span);
+      return box;
+    };
     for (let i = 0; i < strings.length; i++) {
       const span = document.createElement('span');
       span.style.whiteSpace = 'pre';
@@ -390,7 +422,15 @@ export function createBrowserMeasurer(): TextMeasurer {
       // Browsers shape Arabic across adjacent inline elements: without a separator the
       // last letter of one word would join the first letter of the next and skew widths.
       if (i > 0) frag.appendChild(document.createTextNode(' '));
-      frag.appendChild(span);
+      if (contextSensitive(strings[i]!)) {
+        const after = span.cloneNode(true) as HTMLSpanElement;
+        inContext.set(i, after);
+        frag.appendChild(ownContext(span, ''));
+        frag.appendChild(document.createTextNode(' '));
+        frag.appendChild(ownContext(after, ARABIC_CONTEXT));
+      } else {
+        frag.appendChild(span);
+      }
     }
     sandbox.appendChild(frag);
 
@@ -398,6 +438,9 @@ export function createBrowserMeasurer(): TextMeasurer {
     const widths: number[] = new Array(strings.length);
     for (let i = 0; i < strings.length; i++) {
       widths[i] = spans[i]!.getBoundingClientRect().width;
+      const after = inContext.get(i);
+      // The wider reading: overestimating only loosens a line, underestimating overflows it
+      if (after) widths[i] = Math.max(widths[i]!, after.getBoundingClientRect().width);
     }
 
     sandbox.textContent = '';

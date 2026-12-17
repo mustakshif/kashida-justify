@@ -180,3 +180,32 @@ test('measures a mixed-direction word in the DOM sandbox at its own width', asyn
 
   for (const [dom, measured] of result) expect(Math.abs(measured - dom)).toBeLessThan(0.3);
 });
+
+test('measures a word opening with punctuation as it renders after an Arabic word', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const measurerModule = `/@fs${process.cwd()}/src/measure/measurer.ts`;
+  const result = await page.evaluate(async (modulePath) => {
+    const { createBrowserMeasurer, extractStyleProfile } = await import(modulePath);
+    await document.fonts.load('30px Amiri', 'ب(1a');
+    const host = document.createElement('p');
+    host.dir = 'rtl';
+    host.lang = 'ar';
+    host.style.font = '30px Amiri';
+    document.body.appendChild(host);
+    // In a paragraph the bracket takes the script of the Arabic word before it
+    host.append('الدقيقةِ ');
+    const word = document.createElement('span');
+    word.textContent = '(1.25em).';
+    host.append(word, ' لذا');
+    const inContext = word.getBoundingClientRect().width;
+
+    const measurer = createBrowserMeasurer();
+    const measured = measurer.measureBatch(['(1.25em).', 'OpenType'], extractStyleProfile(host));
+    host.remove();
+    return { inContext, measured: measured.get('(1.25em).') as number };
+  }, measurerModule);
+
+  expect(result.measured).toBeGreaterThanOrEqual(result.inContext - 0.3);
+});
