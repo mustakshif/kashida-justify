@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kashida Justify",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Justifies Arabic paragraphs with kashida, on the sites you switch it on for.",
   "icons": {
     "16": "icons/icon-16.png",

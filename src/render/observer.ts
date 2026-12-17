@@ -146,6 +146,8 @@ interface Paragraph {
   job: LayoutJob;
   /** Lazy paragraphs far from the viewport wait for the IntersectionObserver. */
   deferInitialLayout: boolean;
+  /** Marks a lazy paragraph laid out at mount as near, before the observer first reports. */
+  markNear(): void;
 }
 
 interface Renderer {
@@ -463,6 +465,9 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
     controller,
     job,
     deferInitialLayout: lazy && observingIntersection,
+    markNear: () => {
+      near = true;
+    },
   };
 }
 
@@ -508,7 +513,12 @@ export function justifyAll(
   // viewport, so they are justified before the first paint instead of a frame later.
   const batch: Array<[LayoutJob, number | null]> = [];
   paragraphs.forEach((p, i) => {
-    if (!p.deferInitialLayout || isNearViewport(els[i]!.getBoundingClientRect())) {
+    if (!p.deferInitialLayout) {
+      batch.push([p.job, null]);
+    } else if (isNearViewport(els[i]!.getBoundingClientRect())) {
+      // Otherwise a resize before the IntersectionObserver's first report only marked it
+      // stale, and it kept the old width until that report came
+      p.markNear();
       batch.push([p.job, null]);
     }
   });
