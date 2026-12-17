@@ -654,13 +654,15 @@ window.addEventListener('resize', () => !slip.hidden && placeSlip());
 
 /* ── Wide screens: the marginalia stack as the text scrolls (style.css) ──
    Each note sticks under the title rule, lower by the notes above it, so the next one to come
-   up rests beneath them. Its run (the block it sticks in) reaches from its own section to the
-   last paragraph's last line, less the room the notes after it take, so the stack leaves with
-   the text, its foot on that line. Taller than the window, the whole stack sits higher by the
-   overflow: the earliest notes go up with their text and nothing scrolls on its own. */
+   up rests beneath them. Its run (the block it sticks in) reaches from its own section down to
+   the stack's floor, less the room the notes after it take, so the stack leaves with the page,
+   its foot on that floor. The floor is the colophon's rule, less the space the title rule keeps
+   above the text (72px), so the stack ends as far above the closing rule as the text starts
+   below the opening one, whatever the last paragraph's length. Taller than the window, the
+   whole stack sits higher by the overflow: the earliest notes go up with their text and
+   nothing scrolls on its own. */
 const runs = [...document.querySelectorAll<HTMLElement>('.note-run')];
 const runNotes = runs.map((r) => r.querySelector<HTMLElement>('.note')!);
-const lastAr = [...document.querySelectorAll<HTMLElement>('.body .ar')].at(-1)!;
 const STACK_GAP = 28; // from one note's foot to the next note's number
 const STACK_FOOT = 24; // kept clear at the bottom of the window
 let stackQueued = false;
@@ -674,7 +676,8 @@ function stackNotes(): void {
   // Measured with the runs at their own height: a run's top is its note's place at rest
   const y = scrollY;
   const head = parseFloat(getComputedStyle(titleRule).top) + 24; // under the title rule
-  const end = lastAr.getBoundingClientRect().bottom + y;
+  const end =
+    colophonRule.getBoundingClientRect().top + y - parseFloat(getComputedStyle(titleRule).marginBottom);
   const sized = runs.map((r, i) => {
     const n = runNotes[i]!;
     // The number sits above the title, out of flow: count it in the note's height
@@ -698,7 +701,7 @@ const queueStack = (): void => {
   stackQueued = true;
   requestAnimationFrame(stackNotes);
 };
-// The notes' own sizes, and the paragraphs', which move where each run starts and ends
+// The notes' own sizes, and the paragraphs', which move where each run starts and the floor
 const stackObserver = new ResizeObserver(queueStack);
 for (const n of runNotes) stackObserver.observe(n);
 for (const p of document.querySelectorAll('.body .ar')) stackObserver.observe(p);
