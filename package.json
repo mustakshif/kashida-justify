@@ -1,6 +1,6 @@
 {
   "name": "kashida-justify",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "DOM-clean, Knuth-Plass Arabic Kashida paragraph justification for the web",
   "type": "module",
   "main": "./dist/index.cjs",

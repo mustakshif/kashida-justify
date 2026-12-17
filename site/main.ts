@@ -803,7 +803,7 @@ function snippet(): string {
       noTatweel ? 'data-kashida-max-width="0"' : '',
     ].filter(Boolean);
     return [
-      '<script src="https://cdn.jsdelivr.net/npm/kashida-justify@0.1.0/dist/auto.global.js" defer></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/kashida-justify@0.2.0/dist/auto.global.js" defer></script>',
       '',
       `<p ${attrs.join(' ')}>…</p>`,
     ].join('\n');
