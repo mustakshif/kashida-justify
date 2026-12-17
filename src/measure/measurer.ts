@@ -69,8 +69,9 @@ function resolveLang(el: Element): string {
  * Extracts typography and OpenType feature settings from an element.
  * Embeds a live FontFaceSet load fingerprint in `styleSignature` so fallback-font
  * measurements taken before a WebFont finishes downloading never poison the cache.
+ * `wordSpacingOverride` replaces the computed word-spacing (one inherited from a line span).
  */
-export function extractStyleProfile(el: HTMLElement): StyleProfile {
+export function extractStyleProfile(el: HTMLElement, wordSpacingOverride?: string): StyleProfile {
   const cs = getComputedStyle(el);
   const fontSize = cs.fontSize || '16px';
   const fontFamily = cs.fontFamily || 'sans-serif';
@@ -88,7 +89,7 @@ export function extractStyleProfile(el: HTMLElement): StyleProfile {
   const fontOpticalSizing = cs.fontOpticalSizing || 'auto';
   const textRendering = cs.textRendering || 'auto';
   const letterSpacing = cs.letterSpacing || 'normal';
-  const wordSpacing = cs.wordSpacing || '0px';
+  const wordSpacing = wordSpacingOverride ?? (cs.wordSpacing || '0px');
   const textTransform = cs.textTransform || 'none';
   const lang = resolveLang(el);
 
@@ -160,7 +161,8 @@ const NON_ARABIC_TEXT = /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF0-9]/;
  * of the same style do not (WebKit shapes Latin differently in Canvas), so a verdict reached
  * on an Arabic-only paragraph must not be reused for Latin words that show up later.
  */
-type ScriptClass = 'arabic' | 'arabic-punct' | 'other';
+type ScriptClass = 'arabic' | 'arabic-punct' | 'joined' | 'other';
+const ZWJ = '\u200D';
 
 // A letter (with its marks) right before punctuation, and punctuation right before a letter
 // (global, for matchAll only: test() would leave lastIndex behind)
@@ -178,6 +180,10 @@ const MAX_BOUNDARY_PROBES = 24;
  * their own.
  */
 function scriptClass(s: string): ScriptClass {
+  // Pieces of a split word carry ZWJ to keep their joined forms. Canvas in Chromium drops a
+  // trailing one (IBM Plex Sans Arabic: ‍ك‍ 27.6px, its final form, against 13.6 in the
+  // DOM), so a class whose sample held only whole words trusted Canvas for them too.
+  if (s.includes(ZWJ)) return 'joined';
   if (NON_ARABIC_TEXT.test(s)) return 'other';
   return LETTER_BESIDE_PUNCT.test(s) ? 'arabic-punct' : 'arabic';
 }

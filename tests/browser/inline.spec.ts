@@ -127,3 +127,58 @@ test('justifies even where the site forces another alignment with !important', a
   );
   expect(rows).toEqual([]);
 });
+
+test('spaces inside a styled run are measured in its style, also after re-preparing', async ({ page }) => {
+  // The renderer puts the space between two words of one element inside it: a gap in `<b>` is
+  // the bold space (Alyamama: 0.3px wider), and two of them overflowed a line. A larger size
+  // makes the difference plain in any font.
+  await page.goto('/');
+  const r = await page.evaluate(
+    async ({ observerPath }) => {
+      const { justify } = await import(observerPath);
+      const p = document.createElement('p');
+      p.dir = 'rtl';
+      p.style.cssText = 'width:300px;font:20px/1.8 serif';
+      p.innerHTML =
+        'في هذا النص <span style="font-size:1.6em">كلمات كبيرة متتالية هنا</span> ثم يعود النص إلى حجمه المعتاد في بقية الفقرة حتى نهايتها';
+      document.body.prepend(p);
+      const c = justify(p, { lazy: false });
+      const gaps = () => {
+        const prepared = c.getPrepared();
+        const at = (raw: string) => prepared.words.find((w: any) => w.raw === raw);
+        return {
+          space: prepared.spaceWidth,
+          inner: at('كبيرة').spaceAfter ?? prepared.spaceWidth,
+          after: at('هنا').spaceAfter ?? prepared.spaceWidth,
+        };
+      };
+      const first = gaps();
+      c.reprepare();
+      const again = gaps();
+      // Every laid-out line renders as one row: none wraps early
+      const vis = p.querySelector('[data-kashida-visual]')!;
+      // Glyphs of different sizes on one row differ in top and bottom: group by centre
+      const centres: number[] = [];
+      const walker = document.createTreeWalker(vis, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        for (const rect of range.getClientRects()) {
+          if (rect.width > 0) centres.push((rect.top + rect.bottom) / 2);
+        }
+      }
+      centres.sort((a, b) => a - b);
+      const rows = centres.filter((y, i) => i === 0 || y - centres[i - 1]! > 18);
+      const lines = c.getLastLayout().length;
+      c.destroy();
+      p.remove();
+      return { first, again, rows: rows.length, lines };
+    },
+    { observerPath: `/@fs${process.cwd()}/src/render/observer.ts` }
+  );
+  for (const g of [r.first, r.again]) {
+    expect(g.inner).toBeGreaterThan(g.space * 1.4);
+    expect(g.after).toBeCloseTo(g.space, 1);
+  }
+  expect(r.rows).toBe(r.lines);
+});

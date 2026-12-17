@@ -37,6 +37,13 @@ export interface TokenMetadata {
   breaksBefore: InlineAncestor[][];
   /** `<br>` elements (by ancestor chain) that directly follow this word */
   breaksAfter: InlineAncestor[][];
+  /**
+   * Ancestors shared with the next word, where the renderer puts the space between them
+   * (see appendMergedInlineItems). Unset when that space sits in the container itself.
+   */
+  spaceAncestors?: InlineAncestor[];
+  /** Style of that space: inside `<b>` it is the bold space, wider than the container's */
+  spaceProfile?: StyleProfile;
 }
 
 export interface RenderableItem {
@@ -113,6 +120,7 @@ export function extractInlineTokens(root: HTMLElement): {
   let pendingBreaks: InlineAncestor[][] = [];
   let nextInstanceId = 1;
   let nextAtomicId = 1;
+  const elByInstance = new Map<number, HTMLElement>();
 
   function finishWord(): void {
     if (current.length === 0) return;
@@ -211,7 +219,9 @@ export function extractInlineTokens(root: HTMLElement): {
     }
 
     const html = el as HTMLElement;
-    const nextAncestors = [...ancestors, describe(html)];
+    const anc = describe(html);
+    elByInstance.set(anc.instanceId, html);
+    const nextAncestors = [...ancestors, anc];
     for (let i = 0; i < el.childNodes.length; i++) {
       walk(el.childNodes[i]!, nextAncestors, html);
     }
@@ -229,11 +239,30 @@ export function extractInlineTokens(root: HTMLElement): {
 
   mergeZeroWidthGlue(tokens);
 
+  for (let i = 0; i + 1 < tokens.length; i++) {
+    const t = tokens[i]!;
+    if (t.breaksAfter.length > 0) continue;
+    const shared = sharedAncestors(
+      t.fragments[t.fragments.length - 1]!.ancestors,
+      tokens[i + 1]!.fragments[0]!.ancestors
+    );
+    if (shared.length === 0) continue;
+    t.spaceAncestors = shared;
+    t.spaceProfile = getProfile(elByInstance.get(shared[shared.length - 1]!.instanceId)!);
+  }
+
   return {
     text: tokens.map((t) => t.raw).join(' '),
     tokens,
     rootProfile,
   };
+}
+
+/** The leading ancestors two chains share (same element instances). */
+function sharedAncestors(a: InlineAncestor[], b: InlineAncestor[]): InlineAncestor[] {
+  let d = 0;
+  while (d < a.length && d < b.length && a[d]!.instanceId === b[d]!.instanceId) d++;
+  return a.slice(0, d);
 }
 
 /**
@@ -283,7 +312,10 @@ export function refreshTokenProfiles(
       const liveEl = hostEl.querySelector<HTMLElement>(
         `[data-kashida-anc-id="${deepest.instanceId}"]`
       );
-      cached = liveEl ? extractStyleProfile(liveEl) : rootProfile;
+      // Rendered lines carry their own word-spacing, which every element inside inherits:
+      // read with the host's instead, or a gap probe in `<b>` takes in the line's compression
+      // and each line's words get a style of their own
+      cached = liveEl ? extractStyleProfile(liveEl, rootProfile.wordSpacing) : rootProfile;
       byAncId.set(deepest.instanceId, cached);
     }
     return cached;
@@ -301,6 +333,7 @@ export function refreshTokenProfiles(
     }
     const firstText = token.fragments.find((f) => f.atomic === null);
     token.profile = firstText ? firstText.profile : rootProfile;
+    if (token.spaceAncestors) token.spaceProfile = profileFor(token.spaceAncestors);
   }
 
   return rootProfile;

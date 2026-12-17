@@ -135,6 +135,7 @@ function toStyledInputs(tokens: TokenMetadata[]): StyledTokenInput[] {
           }))
         : undefined,
     forcedBreakAfter: t.breaksAfter.length > 0,
+    spaceProfile: t.spaceProfile,
   }));
 }
 

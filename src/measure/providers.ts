@@ -44,6 +44,8 @@ export interface StyledTokenInput {
   fragments?: StyledTokenFragment[];
   /** A forced line break (`<br>`) follows this word */
   forcedBreakAfter?: boolean;
+  /** Style of the space after this word when not the container's (e.g. between two bold words) */
+  spaceProfile?: StyleProfile;
 }
 
 /** Penalty of the n-th Tatweel unit at a slot of the given tier (convex: grows per unit). */
@@ -366,25 +368,33 @@ export function prepareStyledTokens(
   // then disagree: Aref Ruqaa's `locl` widens the space for Latin only (0.146em -> 0.333em),
   // so Canvas reported more than twice the real gap and every line broke too early. The
   // space probes therefore always go through the DOM sandbox (one small batch per style).
-  const spaceProfile: StyleProfile = rootProfile.needsDomSandbox
-    ? rootProfile
-    : { ...rootProfile, needsDomSandbox: true, styleSignature: `${rootProfile.styleSignature}|dom` };
+  const inDom = (p: StyleProfile): StyleProfile =>
+    p.needsDomSandbox
+      ? p
+      : { ...p, needsDomSandbox: true, styleSignature: `${p.styleSignature}|dom` };
+  const spaceProfile = inDom(rootProfile);
   const spaceGroup = ensureGroup(spaceProfile);
   spaceGroup.strings.add('ا ا');
   spaceGroup.strings.add('اا');
   spaceGroup.strings.add(' ');
 
-  // The gap after a word takes the script of the word's last letter (Chromium), so after a
-  // Latin word Aref Ruqaa sets the wide Latin space: 4px more per gap than the Arabic probe,
-  // enough to push a line's last word down. Such gaps get their own probe, in the same style.
-  const spaceTails = new Map<string, string>();
-  for (const token of tokens) {
+  // Gaps that differ from the container's space get their own probe: (a) the gap after a word
+  // takes the script of the word's last letter (Chromium), so after a Latin word Aref Ruqaa
+  // sets the wide Latin space, 4px more per gap than the Arabic probe; (b) a gap inside
+  // `<b>` is the bold space (Alyamama: 0.3px wider), and two of them overflowed a line.
+  const gapProbes = tokens.map((token) => {
     const tail = nonArabicTail(token.raw);
-    if (!tail) continue;
-    spaceTails.set(token.raw, tail);
-    spaceGroup.strings.add(`${tail} ا`);
-    spaceGroup.strings.add(`${tail}ا`);
-  }
+    const own =
+      token.spaceProfile && token.spaceProfile.styleSignature !== rootProfile.styleSignature
+        ? inDom(token.spaceProfile)
+        : null;
+    if (!tail && !own) return null;
+    const group = own ? ensureGroup(own) : spaceGroup;
+    const lead = tail || 'ا';
+    group.strings.add(`${lead} ا`);
+    group.strings.add(`${lead}ا`);
+    return { signature: group.profile.styleSignature, lead };
+  });
 
   /**
    * Hangable punctuation of a token, measured on its own (punctuation never joins) in the
@@ -493,7 +503,8 @@ export function prepareStyledTokens(
       : `${token.profile.styleSignature}\0${token.raw}`;
     // The same word may hang in one place and not another (see hangableRuns)
     const ctx = contexts[tokenIdx]!;
-    const key = `${baseKey}\u0003${ctx.rtlBefore ? 1 : 0}${ctx.rtlAfter ? 1 : 0}`;
+    const gapProbe = gapProbes[tokenIdx];
+    const key = `${baseKey}\u0003${ctx.rtlBefore ? 1 : 0}${ctx.rtlAfter ? 1 : 0}\u0004${gapProbe?.signature ?? ''}`;
     let pw = preparedCache.get(key);
     if (!pw) {
       const plan = plans[tokenIdx]!;
@@ -570,9 +581,10 @@ export function prepareStyledTokens(
       };
       if (plan.hang?.lead) pw.hangStart = widthOf([plan.hang.lead]);
       if (plan.hang?.trail) pw.hangEnd = widthOf([plan.hang.trail]);
-      const tail = spaceTails.get(token.raw);
-      if (tail) {
-        const gap = (rootWidths.get(`${tail} ا`) ?? 0) - (rootWidths.get(`${tail}ا`) ?? 0);
+      if (gapProbe) {
+        const widths = widthsBySig.get(gapProbe.signature)!;
+        const { lead } = gapProbe;
+        const gap = (widths.get(`${lead} ا`) ?? 0) - (widths.get(`${lead}ا`) ?? 0);
         if (gap > 0.5 && Math.abs(gap - spaceWidth) > 0.05) pw.spaceAfter = gap;
       }
       preparedCache.set(key, pw);

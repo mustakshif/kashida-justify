@@ -31,7 +31,10 @@ function profile(sig: string): StyleProfile {
   };
 }
 
-/** Width = 6px per visible char, 5px per tatweel, ZWJ is zero-width; bold adds 1px/char. */
+/**
+ * Width = 6px per visible char, 5px per tatweel, ZWJ is zero-width; bold adds 1px/char.
+ * The space is 4px, 5px in bold.
+ */
 function makeMeasurer(): TextMeasurer & { calls: Array<[string, string[]]> } {
   const calls: Array<[string, string[]]> = [];
   return {
@@ -40,7 +43,7 @@ function makeMeasurer(): TextMeasurer & { calls: Array<[string, string[]]> } {
       calls.push([p.styleSignature, strings]);
       const map = new Map<string, number>();
       for (const s of strings) {
-        if (s === 'ا ا') map.set(s, 14);
+        if (s === 'ا ا') map.set(s, p.styleSignature.startsWith('bold') ? 15 : 14);
         else if (s === 'اا') map.set(s, 10);
         else {
           const t = (s.match(/ـ/g) ?? []).length;
@@ -64,6 +67,26 @@ describe('distributeInsertions', () => {
       'تسـ',
       'تخدم',
     ]);
+  });
+});
+
+describe('gap styles', () => {
+  it('measures the space between two bold words in bold', () => {
+    const m = makeMeasurer();
+    const regular = profile('regular');
+    const bold = profile('bold');
+    const prepared = prepareStyledTokens(
+      [
+        { raw: 'نص', profile: bold, spaceProfile: bold },
+        { raw: 'عريض', profile: bold },
+        { raw: 'أم', profile: regular },
+      ],
+      regular,
+      m
+    );
+    expect(prepared.spaceWidth).toBe(4);
+    expect(prepared.words[0]!.spaceAfter).toBe(5);
+    expect(prepared.words[1]!.spaceAfter).toBeUndefined();
   });
 });
 
