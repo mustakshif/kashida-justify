@@ -226,6 +226,33 @@ body { position: relative; }
   color: var(--note);
 }
 .note b { color: var(--ink); font-weight: 500; font-size: 16px; line-height: 1.35; }
+/* Wide screens: the marginalia stay in view as the text scrolls. Each note sits in a run,
+   an ordinary block in the note's own grid cell, level with its paragraph as before. The
+   run reaches down past its section (main.ts sets its height and takes the extra back with
+   a negative margin, so the sections keep their size): it is the range the note sticks in.
+   Each note sticks under the title rule, lower by the notes above it (--stick-top), so the
+   next one to come up rests beneath them instead of covering them; each run stops short of
+   the last paragraph's last line by the notes after it, so the stack leaves with the text,
+   its foot on that line. Narrow screens: the run steps aside and the note is the cell. */
+.note-run { display: contents; }
+@media (min-width: 901px) {
+  .note-run {
+    display: block;
+    grid-column: 1;
+    justify-self: end;
+    max-width: 300px;
+    height: var(--run-h, auto);
+    margin-bottom: var(--run-pull, 0px);
+  }
+  .note {
+    position: sticky;
+    top: var(--stick-top, calc(var(--bar-h) + 44px));
+    z-index: 2; /* over the hairlines, under the title rule and the bar */
+  }
+  /* The face slip hangs below its note: over the notes stacked under it */
+  .note:has(> .slip:not([hidden])) { z-index: 3; }
+}
+
 .note-no { font: 500 11.5px/16px var(--mono); color: var(--hair); }
 /* Out of flow, above the title, so the title is the note's first baseline */
 .note-no { position: absolute; inset-inline-start: 0; bottom: calc(100% + 4px); }

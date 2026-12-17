@@ -48,43 +48,51 @@
       </div>
 
       <section class="sec">
-        <aside class="note">
-          <span class="note-no">01</span>
-          <b>Paragraph Rhythm</b>
-          <span role="radiogroup" aria-label="Justification">Between CSS <span class="nw"><button type="button" class="kw" role="radio" aria-checked="false" data-mode="justify" title="CSS text-align: justify, widening spaces only">justify</button>&nbsp;or&nbsp;<button type="button" class="kw" role="radio" aria-checked="false" data-mode="start" title="CSS default: text-align: start (right in Arabic)">right</button></span> and Kashida <span class="nw"><button type="button" class="kw" role="radio" aria-checked="false" data-mode="compact" title="kashida-justify, compact stretch">compact</button>&nbsp;or&nbsp;<button type="button" class="kw" role="radio" aria-checked="true" data-mode="expansive" title="kashida-justify, expansive stretch">expansive</button></span> lies the craft: not loose gaps or a ragged edge, but joins drawn out where a scribe would, weighed across the paragraph.</span>
-        </aside>
+        <div class="note-run">
+          <aside class="note">
+            <span class="note-no">01</span>
+            <b>Paragraph Rhythm</b>
+            <span role="radiogroup" aria-label="Justification">Between CSS <span class="nw"><button type="button" class="kw" role="radio" aria-checked="false" data-mode="justify" title="CSS text-align: justify, widening spaces only">justify</button>&nbsp;or&nbsp;<button type="button" class="kw" role="radio" aria-checked="false" data-mode="start" title="CSS default: text-align: start (right in Arabic)">right</button></span> and Kashida <span class="nw"><button type="button" class="kw" role="radio" aria-checked="false" data-mode="compact" title="kashida-justify, compact stretch">compact</button>&nbsp;or&nbsp;<button type="button" class="kw" role="radio" aria-checked="true" data-mode="expansive" title="kashida-justify, expansive stretch">expansive</button></span> lies the craft: not loose gaps or a ragged edge, but joins drawn out where a scribe would, weighed across the paragraph.</span>
+          </aside>
+        </div>
         <p class="ar" lang="ar" dir="rtl">قامتِ الكتابةُ العربيةُ منذُ القِدَمِ على اتصالِ الحروفِ وجريانِها فوقَ السطرِ كأنّها نَفَسٌ واحدٌ لا ينقطع. وحينَ تُكرِهُ المتصفّحاتُ الحديثةُ النصوصَ على ضبطِ الهوامشِ بتوسيعِ الفراغاتِ وحدَها، تتفكّكُ الكتلةُ البصريةُ وتتخلّلُها فجواتٌ بيضاءُ غريبةٌ عن روحِ الخطّ العربيّ؛ أمّا الكشيدةُ فتُعيدُ للفقرةِ توازنَها الأصيلَ، إذ تمتصُّ الفائضَ في مواضعِ الوصلِ المألوفةِ بهدوءٍ وتناسُق.</p>
       </section>
 
       <section class="sec">
-        <aside class="note">
-          <span class="note-no">02</span>
-          <b>Optical Margins &amp; Alternates</b>
-          <div class="slip" id="faceSlip" hidden>
-            <input class="slip-search" id="faceSearch" type="text" placeholder="Search Google Fonts…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="faceList" aria-autocomplete="list" aria-label="Search or name a Google Fonts Arabic face" />
-            <ul class="slip-list" id="faceList" role="listbox" aria-label="Arabic faces"></ul>
-            <p class="slip-hint" id="faceHint" aria-live="polite"></p>
-          </div>
-          <span><span data-kashida-only>With <span class="nw"><button type="button" class="kw" role="switch" aria-checked="true" id="hanging">hanging punctuation</button><span class="after">,</span></span> quotes and stops slip past the hairline so letters hold a true edge.</span> Set the sheet in <span role="radiogroup" aria-label="Type pairing"><span class="nw"><button type="button" class="kw" role="radio" aria-checked="true" data-pairing="bulaq">Bulaq</button><span class="after">,</span></span> <span class="nw"><button type="button" class="kw" role="radio" aria-checked="false" data-pairing="editorial">Editorial</button><span class="after">,</span></span> <span class="nw"><button type="button" class="kw" role="radio" aria-checked="false" data-pairing="ruqah">Ruqʿah</button><span class="after">,</span></span> <span class="nw"><button type="button" class="kw" role="radio" aria-checked="false" data-pairing="geometric">Geometric</button><span class="after">,</span></span></span> <span class="nw">or&nbsp;<span class="face-pick"><button type="button" class="kw kw-face" id="faceTrigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="faceSlip" title="Any Arabic face from Google Fonts"><span class="kw-face-label" id="faceLabel">another face</span><svg class="kw-caret" aria-hidden="true" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span><span class="after">.</span></span> <span data-kashida-only>Where a face carries calligraphic alternates, at most one graces a line<span id="altsTail" hidden>—<span class="nw"><button type="button" class="kw" role="switch" aria-checked="false" id="markAlts">mark them</button></span></span><span class="after">.</span></span></span>
-        </aside>
+        <div class="note-run">
+          <aside class="note">
+            <span class="note-no">02</span>
+            <b>Optical Margins &amp; Alternates</b>
+            <div class="slip" id="faceSlip" hidden>
+              <input class="slip-search" id="faceSearch" type="text" placeholder="Search Google Fonts…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="faceList" aria-autocomplete="list" aria-label="Search or name a Google Fonts Arabic face" />
+              <ul class="slip-list" id="faceList" role="listbox" aria-label="Arabic faces"></ul>
+              <p class="slip-hint" id="faceHint" aria-live="polite"></p>
+            </div>
+            <span><span data-kashida-only>With <span class="nw"><button type="button" class="kw" role="switch" aria-checked="true" id="hanging">hanging punctuation</button><span class="after">,</span></span> quotes and stops slip past the hairline so letters hold a true edge.</span> Set the sheet in <span role="radiogroup" aria-label="Type pairing"><span class="nw"><button type="button" class="kw" role="radio" aria-checked="true" data-pairing="bulaq">Bulaq</button><span class="after">,</span></span> <span class="nw"><button type="button" class="kw" role="radio" aria-checked="false" data-pairing="editorial">Editorial</button><span class="after">,</span></span> <span class="nw"><button type="button" class="kw" role="radio" aria-checked="false" data-pairing="ruqah">Ruqʿah</button><span class="after">,</span></span> <span class="nw"><button type="button" class="kw" role="radio" aria-checked="false" data-pairing="geometric">Geometric</button><span class="after">,</span></span></span> <span class="nw">or&nbsp;<span class="face-pick"><button type="button" class="kw kw-face" id="faceTrigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="faceSlip" title="Any Arabic face from Google Fonts"><span class="kw-face-label" id="faceLabel">another face</span><svg class="kw-caret" aria-hidden="true" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span><span class="after">.</span></span> <span data-kashida-only>Where a face carries calligraphic alternates, at most one graces a line<span id="altsTail" hidden>—<span class="nw"><button type="button" class="kw" role="switch" aria-checked="false" id="markAlts">mark them</button></span></span><span class="after">.</span></span></span>
+          </aside>
+        </div>
         <p class="ar" lang="ar" dir="rtl">«ليستْ حافّةُ السطرِ مجرّدَ حدٍّ هندسيٍّ أصمَّ، بل هي ميزانٌ تُقاسُ به راحةُ العين»، هكذا أدركَ الخطّاطونَ الأوائلُ وهم يضبطونَ أواخرَ السطورِ على الورق. فعلاماتُ الترقيمِ الخفيفةُ (من فاصلةٍ، أو نقطةٍ، أو قوسٍ) تنسحبُ برفقٍ خارجَ الإطارِ كي تصطفَّ الحروفُ نفسُها على خطٍّ بصريٍّ مستقيم، بينما تتكفّلُ البدائلُ الخطّيةُ في خواتيمِ الكلماتِ بلمِّ شملِ السطرِ دونَ تكلُّفٍ أو ازدحام.</p>
       </section>
 
       <section class="sec">
-        <aside class="note">
-          <span class="note-no">03</span>
-          <b>Bidi &amp; Rich Inline</b>
-          <span>Latin terms, code, bold spans, and links are each measured in their own cascade style—yet this <span class="nw"><output class="live" id="liveWidth">460 px</output></span> sheet sets in <span class="nw"><output class="live" id="liveMs">— ms</output>.</span></span>
-        </aside>
+        <div class="note-run">
+          <aside class="note">
+            <span class="note-no">03</span>
+            <b>Bidi &amp; Rich Inline</b>
+            <span>Latin terms, code, bold spans, and links are each measured in their own cascade style—yet this <span class="nw"><output class="live" id="liveWidth">460 px</output></span> sheet sets in <span class="nw"><output class="live" id="liveMs">— ms</output>.</span></span>
+          </aside>
+        </div>
         <p class="ar" lang="ar" dir="rtl">وفي بيئةِ الويبِ المعاصرةِ تتجاورُ العربيةُ يوميًّا مع مصطلحاتٍ تقنيّةٍ مثلَ خوارزميّةِ Knuth–Plass وجداولِ OpenType ومحرّكِ HarfBuzz، ومع رموزٍ كالمحرّفِ <code>U+0640</code> وأرقامِ القياسِ الدقيقةِ (1.25em). لذا يقيسُ المحرّكُ كلَّ عنصرٍ بأسلوبِهِ الفعليّ، سواءٌ أكانَ <strong>نصًّا عريضًا بارزًا</strong> أم <a href="#colophon">رابطًا متعدّدَ الكلماتِ</a>، ويُعايِرُ فروقَ الرسمِ بينَ المتصفّحاتِ كي يستقرَّ السطرُ في كلِّ عرض.</p>
       </section>
 
       <section class="sec">
-        <aside class="note" data-kashida-only>
-          <span class="note-no">04</span>
-          <b>DOM-Clean Selection</b>
-          <span>Tatweel lives only in what you see: search&nbsp;(<kbd>⌘F</kbd>), selection, copy, and screen readers all meet plain text, and <span class="nw"><button type="button" class="kw" role="switch" aria-checked="false" id="xray">X-Ray</button></span> lays it over the calligraphy.</span>
-        </aside>
+        <div class="note-run">
+          <aside class="note" data-kashida-only>
+            <span class="note-no">04</span>
+            <b>DOM-Clean Selection</b>
+            <span>Tatweel lives only in what you see: search&nbsp;(<kbd>⌘F</kbd>), selection, copy, and screen readers all meet plain text, and <span class="nw"><button type="button" class="kw" role="switch" aria-checked="false" id="xray">X-Ray</button></span> lays it over the calligraphy.</span>
+          </aside>
+        </div>
         <p class="ar" lang="ar" dir="rtl">جَرِّبِ الآنَ أَنْ تُحَدِّدَ هَذِهِ الْكَلِمَاتِ الْمَمْدُودَةَ بِالْفَأْرَةِ، أَوْ تَبْحَثَ عَنْ كَلِمَةِ «الْمَمْدُودَةِ» وَ«تَشْكِيلِهَا» فِي الصَّفْحَةِ، أَوْ تَنْسَخَهَا إِلَى مُعْجَمِكَ؛ سَتَجِدُ النَّصَّ صَافِيًا خَالِيًا مِنْ أَيِّ مَطَّةٍ دَخِيلَةٍ، يَقْرَؤُهُ قَارِئُ الشَّاشَةِ بِإِيقَاعٍ طَبِيعِيٍّ مُتَّصِلٍ، بَيْنَمَا تَتَكَفَّلُ الطَّبَقَةُ الْمَرْئِيَّةُ السُّفْلِيَّةُ بِجَمَالِ الْمَنْظَرِ وَدِقَّةِ التَّشْكِيلِ.</p>
       </section>
     </article>

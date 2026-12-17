@@ -652,6 +652,62 @@ slip.addEventListener('focusout', (e) => {
 });
 window.addEventListener('resize', () => !slip.hidden && placeSlip());
 
+/* ── Wide screens: the marginalia stack as the text scrolls (style.css) ──
+   Each note sticks under the title rule, lower by the notes above it, so the next one to come
+   up rests beneath them. Its run (the block it sticks in) reaches from its own section down to
+   the stack's floor, less the room the notes after it take, so the stack leaves with the page,
+   its foot on that floor. The floor is the colophon's rule, less the space the title rule keeps
+   above the text (72px), so the stack ends as far above the closing rule as the text starts
+   below the opening one, whatever the last paragraph's length. Taller than the window, the
+   whole stack sits higher by the overflow: the earliest notes go up with their text and
+   nothing scrolls on its own. */
+const runs = [...document.querySelectorAll<HTMLElement>('.note-run')];
+const runNotes = runs.map((r) => r.querySelector<HTMLElement>('.note')!);
+const STACK_GAP = 28; // from one note's foot to the next note's number
+const STACK_FOOT = 24; // kept clear at the bottom of the window
+let stackQueued = false;
+function stackNotes(): void {
+  stackQueued = false;
+  for (const r of runs) r.style.removeProperty('--run-h'), r.style.removeProperty('--run-pull');
+  if (!matchMedia('(min-width: 901px)').matches) {
+    for (const n of runNotes) n.style.removeProperty('--stick-top');
+    return;
+  }
+  // Measured with the runs at their own height: a run's top is its note's place at rest
+  const y = scrollY;
+  const head = parseFloat(getComputedStyle(titleRule).top) + 24; // under the title rule
+  const end =
+    colophonRule.getBoundingClientRect().top + y - parseFloat(getComputedStyle(titleRule).marginBottom);
+  const sized = runs.map((r, i) => {
+    const n = runNotes[i]!;
+    // The number sits above the title, out of flow: count it in the note's height
+    const lift = n.getBoundingClientRect().top - n.querySelector('.note-no')!.getBoundingClientRect().top;
+    return { r, n, lift, top: r.getBoundingClientRect().top + y, box: r.offsetHeight, tall: n.offsetHeight + lift };
+  });
+  const total = sized.reduce((a, s) => a + s.tall, 0) + STACK_GAP * (sized.length - 1);
+  const over = Math.max(0, total - (innerHeight - head - STACK_FOOT));
+  let above = 0;
+  for (const s of sized) {
+    const room = total - above - s.tall; // the notes after this one, and the gaps before them
+    const h = Math.max(s.box, end - room - s.top);
+    s.r.style.setProperty('--run-h', `${h}px`);
+    s.r.style.setProperty('--run-pull', `${s.box - h}px`);
+    s.n.style.setProperty('--stick-top', `${head - over + above + s.lift}px`);
+    above += s.tall + STACK_GAP;
+  }
+}
+const queueStack = (): void => {
+  if (stackQueued) return;
+  stackQueued = true;
+  requestAnimationFrame(stackNotes);
+};
+// The notes' own sizes, and the paragraphs', which move where each run starts and the floor
+const stackObserver = new ResizeObserver(queueStack);
+for (const n of runNotes) stackObserver.observe(n);
+for (const p of document.querySelectorAll('.body .ar')) stackObserver.observe(p);
+window.addEventListener('resize', queueStack);
+queueStack();
+
 /* ── Alignment: the four words in note 01 (CSS justify, CSS right, compact, expansive) ── */
 
 for (const btn of modeBtns) {
