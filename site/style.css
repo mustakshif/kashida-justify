@@ -36,6 +36,7 @@
   --pad: 24px; /* side padding of the sheet */
   --bar-h: calc(48px + env(safe-area-inset-top, 0px)); /* the fixed bar, once scrolled */
   --bar-h-rest: calc(80px + env(safe-area-inset-top, 0px)); /* at the top of the page */
+  --measure-bar-h: calc(50px + env(safe-area-inset-bottom, 0px)); /* mobile bottom measure bar */
   --frame: 1080px; /* marginalia + measure */
   --note-min: 220px;
   --note-max: 300px;
@@ -560,6 +561,74 @@ body { position: relative; }
 .proof-meta { font: 400 11.5px/16px var(--mono); color: var(--note); white-space: nowrap; }
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
 
+/* ── Mobile bottom bar: full-bleed opaque measure slider ── */
+.measure-bar {
+  display: none;
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 9;
+  height: var(--measure-bar-h);
+  padding: 0 var(--pad) env(safe-area-inset-bottom, 0px);
+  background: var(--paper);
+  will-change: opacity, transform;
+  transition: opacity 0.26s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.measure-bar-inner {
+  height: 50px;
+  max-width: 620px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 6.5ch;
+  align-items: center;
+  gap: 12px;
+}
+.measure-bar-label {
+  font: 500 11px/16px var(--mono);
+  color: var(--note);
+  letter-spacing: 0.02em;
+}
+.measure-bar-readout {
+  font: 500 12px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  text-align: end;
+  white-space: nowrap;
+}
+.measure-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  margin: 0;
+  background: none;
+  color: var(--ink);
+  cursor: ew-resize;
+}
+.measure-slider::-webkit-slider-runnable-track { height: 1px; background: var(--hair); }
+.measure-slider::-moz-range-track { height: 1px; background: var(--hair); }
+.measure-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 28px;
+  height: 24px;
+  margin-top: -11.5px;
+  border: 0;
+  background: linear-gradient(currentColor, currentColor) center / 2px 18px no-repeat;
+}
+.measure-slider::-moz-range-thumb {
+  width: 28px;
+  height: 24px;
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(currentColor, currentColor) center / 2px 18px no-repeat;
+}
+.measure-slider:hover,
+.measure-slider:active,
+.measure-slider:focus-visible { outline: none; color: var(--jade); }
+.native .measure-slider:hover,
+.native .measure-slider:active,
+.native .measure-slider:focus-visible { color: var(--rubric); }
+
 /* ── Narrow screens: marginalia become running heads ─── */
 @media (max-width: 900px) {
   :root { --pad: 16px; --block: var(--measure); }
@@ -586,10 +655,33 @@ body { position: relative; }
   .note b { font-size: 15px; }
   .sec { align-items: start; }
   .note-no { position: static; }
-  /* The side margin is only 16px here: keep the hit area inside it */
-  .rail { width: 24px; margin-left: -12px; }
-  .rail::before { left: 12px; }
+  /* Disable vertical rail resize on mobile and match the other divider rules */
+  .rail {
+    width: 1px;
+    margin-left: 0;
+    pointer-events: none;
+    cursor: default;
+    touch-action: auto;
+  }
+  .rail::before {
+    left: 0;
+    background: var(--rule);
+    opacity: 1;
+  }
+  .native .rail::before { background: var(--rule); }
+  .measure-bar { display: block; }
+  .at-colophon .measure-bar { opacity: 0; transform: translateY(10px); pointer-events: none; }
+  /* Share the colophon's top rule as the bottom bar's divider while reading */
+  .colophon-rule {
+    position: sticky;
+    bottom: var(--measure-bar-h);
+    z-index: 10;
+    margin-top: 72px;
+  }
+  .dock { bottom: calc(var(--measure-bar-h) + 12px); transition: bottom 0.26s ease; }
+  .at-colophon .dock { bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .proof { animation: none; }
+  .measure-bar, .dock { transition: none; transform: none; }
 }

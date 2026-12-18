@@ -110,6 +110,14 @@
     </footer>
   </main>
 
+  <div class="measure-bar" id="measureBar">
+    <div class="measure-bar-inner">
+      <label class="measure-bar-label" for="measureSlider">Measure</label>
+      <input id="measureSlider" class="measure-slider" type="range" min="220" max="620" value="460" aria-label="Column width" />
+      <output id="measureReadout" class="measure-bar-readout">460 px</output>
+    </div>
+  </div>
+
   <div class="dock" id="dock">
     <div class="proof" id="proof" role="status" aria-live="polite" hidden>
       <span class="proof-text" id="proofText" lang="ar" dir="rtl"></span>

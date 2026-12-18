@@ -140,7 +140,7 @@ const PAIRINGS: Pairing[] = [
   },
 ];
 
-const MEASURE_MIN = 260;
+const MEASURE_MIN = 220;
 const MEASURE_MAX = 620;
 
 const root = document.documentElement;
@@ -295,15 +295,46 @@ function maxMeasure(): number {
   return Math.max(MEASURE_MIN, Math.min(MEASURE_MAX, Math.floor(room)));
 }
 
+const measureBar = document.getElementById('measureBar')!;
+const measureSlider = document.getElementById('measureSlider') as HTMLInputElement;
+const measureReadout = document.getElementById('measureReadout')!;
+const colophon = document.getElementById('colophon')!;
+
 function setMeasure(px: number): void {
-  state.measure = Math.round(Math.min(maxMeasure(), Math.max(MEASURE_MIN, px)));
+  const max = maxMeasure();
+  state.measure = Math.round(Math.min(max, Math.max(MEASURE_MIN, px)));
   root.style.setProperty('--measure', `${state.measure}px`);
+  measureSlider.min = String(MEASURE_MIN);
+  measureSlider.max = String(Math.max(MEASURE_MIN, max));
+  measureSlider.value = String(state.measure);
+  measureReadout.textContent = `${state.measure} px`;
   for (const rail of rails) {
     rail.setAttribute('aria-valuenow', String(state.measure));
     rail.setAttribute('aria-valuetext', `${state.measure} pixels`);
   }
   // The ResizeObserver on the first paragraph (below) re-lays out the page, timed
 }
+
+function syncMeasureRange(): void {
+  const max = maxMeasure();
+  measureSlider.min = String(MEASURE_MIN);
+  measureSlider.max = String(Math.max(MEASURE_MIN, max));
+  const clamped = Math.min(max, Math.max(MEASURE_MIN, state.measure));
+  if (clamped !== state.measure) {
+    setMeasure(clamped);
+  } else {
+    measureSlider.value = String(state.measure);
+    measureReadout.textContent = `${state.measure} px`;
+  }
+  const wide = matchMedia('(min-width: 901px)').matches;
+  for (const rail of rails) {
+    rail.tabIndex = wide ? 0 : -1;
+  }
+}
+
+measureSlider.addEventListener('input', () => {
+  setMeasure(Number(measureSlider.value));
+});
 
 const rails = [...document.querySelectorAll<HTMLElement>('.rail')];
 
@@ -317,6 +348,9 @@ const syncDocked = (): void => {
   const docked = titleRule.getBoundingClientRect().top <= bar.getBoundingClientRect().bottom + 0.5;
   root.classList.toggle('docked', docked);
   root.classList.toggle('scrolled', window.scrollY > 24);
+  const barH = measureBar.offsetHeight;
+  const atColophon = barH > 0 && colophon.getBoundingClientRect().top <= window.innerHeight - barH + 0.5;
+  root.classList.toggle('at-colophon', atColophon);
 };
 window.addEventListener(
   'scroll',
@@ -327,14 +361,18 @@ window.addEventListener(
   },
   { passive: true }
 );
-window.addEventListener('resize', syncDocked);
+window.addEventListener('resize', () => {
+  syncMeasureRange();
+  syncDocked();
+});
 syncDocked();
 
-// The hairline belongs to the specimen, not the colophon: stop it on the colophon's top rule
-const colophonRule = document.getElementById('colophonRule')!;
+// The hairline belongs to the specimen, not the colophon: stop it on the colophon's top rule.
+// Read from `colophon` (never sticky) rather than `colophonRule` (sticky on mobile).
 const placeRailsEnd = (): void => {
-  const end = colophonRule.getBoundingClientRect().top + window.scrollY;
+  const end = colophon.getBoundingClientRect().top + window.scrollY;
   root.style.setProperty('--rails-end', `${Math.round(end)}px`);
+  syncDocked();
 };
 new ResizeObserver(placeRailsEnd).observe(document.getElementById('sheet')!);
 for (const rail of rails) {
@@ -342,6 +380,7 @@ for (const rail of rails) {
   rail.setAttribute('aria-valuemax', String(MEASURE_MAX));
   // Keyboard: moving the leading (left) edge left widens the column
   rail.addEventListener('keydown', (e) => {
+    if (!matchMedia('(min-width: 901px)').matches) return;
     const step = e.shiftKey ? 40 : 10;
     if (e.key === 'ArrowLeft') setMeasure(state.measure + step);
     else if (e.key === 'ArrowRight') setMeasure(state.measure - step);
@@ -354,6 +393,7 @@ let endDrag: (() => void) | null = null;
 
 for (const rail of rails) {
   rail.addEventListener('pointerdown', (e) => {
+    if (!matchMedia('(min-width: 901px)').matches) return;
     // Primary button only: a right click opens a context menu that swallows the pointerup
     if (!e.isPrimary || e.button !== 0) return;
     e.preventDefault();
@@ -943,5 +983,6 @@ document.getElementById('themeToggle')!.addEventListener('click', () => {
 applyPairing();
 syncAltsBtn();
 setMeasure(Math.min(460, Math.floor(body.clientWidth)));
+syncMeasureRange();
 renderCode();
 void mount();
