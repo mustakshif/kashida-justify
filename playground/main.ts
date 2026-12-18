@@ -1,6 +1,7 @@
 import {
   extractStyleProfile,
   justify,
+  relayoutAll,
   type JustifyController,
 } from '../src/index';
 import {
@@ -151,17 +152,28 @@ function formatControllerStats(ctrl: JustifyController | null): string {
   return `${lines.length} lines · ${stretchedWords} words stretched${alternates}${spaces}`;
 }
 
-function updateStats(): void {
-  cDomStats.textContent = formatControllerStats(cDomCtrl);
-  singleDomStats.textContent = formatControllerStats(singleDomCtrl);
-  const nativeLineCount = countRenderedLines(nativeTarget);
-  nativeStats.textContent = `${nativeLineCount} lines`;
-  rightStats.textContent = `${countRenderedLines(rightTarget)} lines`;
+let batchingWidth = false;
+let nativeStatsTimer = 0;
 
+function updateChannelBadge(): void {
   const prof = extractStyleProfile(cDomTarget);
   channelBadge.textContent = prof.needsDomSandbox
     ? `Measured in: DOM sandbox (${prof.fontFeatureSettings})`
     : 'Measured in: offscreen Canvas';
+}
+
+function updateStats(includeNative = true): void {
+  cDomStats.textContent = formatControllerStats(cDomCtrl);
+  singleDomStats.textContent = formatControllerStats(singleDomCtrl);
+  if (includeNative) {
+    nativeStats.textContent = `${countRenderedLines(nativeTarget)} lines`;
+    rightStats.textContent = `${countRenderedLines(rightTarget)} lines`;
+  }
+}
+
+function scheduleNativeStats(): void {
+  clearTimeout(nativeStatsTimer);
+  nativeStatsTimer = window.setTimeout(() => updateStats(true), 80);
 }
 
 function currentSource(): FontSource {
@@ -284,6 +296,7 @@ function onFontChange(): void {
   applyTypographyStyles();
   cDomCtrl?.reprepare();
   singleDomCtrl?.reprepare();
+  updateChannelBadge();
   updateStats();
 
   if (src.group === 'system') {
@@ -307,6 +320,7 @@ function onFontChange(): void {
         ? describeInspection(src, inspection)
         : `${src.label}: the font file could not be read`;
       if (alternateChanged) mountAll();
+      updateChannelBadge();
       updateStats();
     } catch (err) {
       if (token !== fontToken) return;
@@ -364,13 +378,16 @@ function mountAll(): void {
   const alternateFeatures = alternateSelect.value
     ? alternateSelect.value.split(',')
     : undefined;
+  const onLayout = () => {
+    if (!batchingWidth) updateStats();
+  };
   cDomCtrl = justify(cDomTarget, {
     mode: 'c-dom',
     stretchStyle,
     maxKashidaWidth,
     minSpaceRatio,
     alternateFeatures,
-    onLayout: () => updateStats(),
+    onLayout,
   });
   singleDomCtrl = justify(singleDomTarget, {
     mode: 'single-dom',
@@ -378,25 +395,60 @@ function mountAll(): void {
     maxKashidaWidth,
     minSpaceRatio,
     alternateFeatures,
-    onLayout: () => updateStats(),
+    onLayout,
   });
 
+  updateChannelBadge();
   updateStats();
 }
 
-function applyWidth(): void {
+let widthRaf = 0;
+
+function flushWidth(): void {
+  widthRaf = 0;
   const w = `${widthSlider.value}px`;
   widthValue.textContent = w;
   cDomTarget.style.width = w;
   singleDomTarget.style.width = w;
   nativeTarget.style.width = w;
   rightTarget.style.width = w;
-  cDomCtrl?.relayout();
-  singleDomCtrl?.relayout();
-  updateStats();
+  const active = [cDomCtrl, singleDomCtrl].filter((c): c is JustifyController => c !== null);
+  if (active.length > 0) {
+    batchingWidth = true;
+    try {
+      relayoutAll(active, { resizeOnly: true });
+    } finally {
+      batchingWidth = false;
+    }
+  }
+  updateStats(false);
+  scheduleNativeStats();
 }
 
-widthSlider.addEventListener('input', applyWidth);
+function scheduleWidth(): void {
+  widthValue.textContent = `${widthSlider.value}px`;
+  if (!widthRaf) {
+    widthRaf = requestAnimationFrame(flushWidth);
+  }
+}
+
+function applyWidthNow(): void {
+  if (widthRaf) {
+    cancelAnimationFrame(widthRaf);
+    widthRaf = 0;
+  }
+  const w = `${widthSlider.value}px`;
+  widthValue.textContent = w;
+  cDomTarget.style.width = w;
+  singleDomTarget.style.width = w;
+  nativeTarget.style.width = w;
+  rightTarget.style.width = w;
+}
+
+widthSlider.addEventListener('input', () => {
+  widthSlider.dataset.atMax = String(widthSlider.value === widthSlider.max);
+  scheduleWidth();
+});
 
 // The measure can run to the full page width: the slider's ceiling follows the page
 const specimens = document.querySelector('.specimens') as HTMLElement;
@@ -406,13 +458,11 @@ function syncWidthMax(): void {
   widthSlider.max = String(max);
   if (Number(widthSlider.value) > max || widthSlider.dataset.atMax === 'true') {
     widthSlider.value = String(max);
-    applyWidth();
+    scheduleWidth();
   }
 }
-widthSlider.addEventListener('input', () => {
-  widthSlider.dataset.atMax = String(widthSlider.value === widthSlider.max);
-});
 new ResizeObserver(syncWidthMax).observe(specimens);
+window.addEventListener('resize', syncWidthMax);
 syncWidthMax();
 
 fontSelect.addEventListener('change', () => {
@@ -462,12 +512,20 @@ customText.addEventListener('input', () => {
 });
 
 // Only the layout depends on it: no new measurement
+let spaceRaf = 0;
 spaceSlider.addEventListener('input', () => {
   const minSpaceRatio = Number(spaceSlider.value);
   spaceValue.textContent = `${minSpaceRatio.toFixed(2)}×`;
-  cDomCtrl?.update({ minSpaceRatio });
-  singleDomCtrl?.update({ minSpaceRatio });
-  updateStats();
+  if (!spaceRaf) {
+    spaceRaf = requestAnimationFrame(() => {
+      spaceRaf = 0;
+      const ratio = Number(spaceSlider.value);
+      cDomCtrl?.update({ minSpaceRatio: ratio });
+      singleDomCtrl?.update({ minSpaceRatio: ratio });
+      updateStats(false);
+      scheduleNativeStats();
+    });
+  }
 });
 
 sizeSlider.addEventListener('input', () => {
@@ -475,6 +533,7 @@ sizeSlider.addEventListener('input', () => {
   applyTypographyStyles();
   cDomCtrl?.reprepare();
   singleDomCtrl?.reprepare();
+  updateChannelBadge();
   updateStats();
 });
 
@@ -483,6 +542,7 @@ featureSelect.addEventListener('change', () => {
   applyTypographyStyles();
   cDomCtrl?.reprepare();
   singleDomCtrl?.reprepare();
+  updateChannelBadge();
   updateStats();
 });
 
@@ -490,10 +550,25 @@ customFeatureInput.addEventListener('input', () => {
   applyTypographyStyles();
   cDomCtrl?.reprepare();
   singleDomCtrl?.reprepare();
+  updateChannelBadge();
   updateStats();
 });
 
-kashidaSlider.addEventListener('input', mountAll);
+let kashidaRaf = 0;
+kashidaSlider.addEventListener('input', () => {
+  const maxKashidaWidth = Number(kashidaSlider.value);
+  kashidaValue.textContent = `${maxKashidaWidth.toFixed(2)}em`;
+  if (!kashidaRaf) {
+    kashidaRaf = requestAnimationFrame(() => {
+      kashidaRaf = 0;
+      const maxK = Number(kashidaSlider.value);
+      cDomCtrl?.update({ maxKashidaWidth: maxK });
+      singleDomCtrl?.update({ maxKashidaWidth: maxK });
+      updateStats(false);
+      scheduleNativeStats();
+    });
+  }
+});
 // Each style has its own per-word default; start the slider there
 function setStretch(next: 'compact' | 'expansive'): void {
   if (next === stretchStyle) return;
@@ -532,14 +607,17 @@ document.addEventListener('selectionchange', () => {
 
 if (document.fonts) {
   document.fonts.addEventListener('loadingdone', () => {
-    setTimeout(updateStats, 50);
+    setTimeout(() => {
+      updateChannelBadge();
+      updateStats();
+    }, 50);
   });
 }
 
 buildFontSelect([]);
 populateFeatureOptions(null);
 populateAlternateOptions(null);
-applyWidth();
+applyWidthNow();
 mountAll();
 onFontChange();
 

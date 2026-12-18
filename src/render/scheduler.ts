@@ -207,6 +207,11 @@ export function unobserveResize(el: Element): void {
   sharedResizeObserver?.unobserve(el);
 }
 
+/** Keeps the resize observer's recorded width in sync after an explicit `relayout()`. */
+export function syncObservedWidth(el: Element, width: number): void {
+  if (resizeHandlers.has(el)) lastWidths.set(el, width);
+}
+
 export function observeIntersection(el: Element, handler: IntersectHandler): boolean {
   if (typeof IntersectionObserver === 'undefined') return false;
   if (!sharedIntersectionObserver) {

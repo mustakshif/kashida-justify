@@ -26,6 +26,7 @@ import {
   observeResize,
   runLayoutBatch,
   scheduleLayout,
+  syncObservedWidth,
   cancelLayout,
   unobserveIntersection,
   unobserveResize,
@@ -145,7 +146,10 @@ function toStyledInputs(tokens: TokenMetadata[]): StyledTokenInput[] {
 /** Live controllers by host element, so a second justify() call replaces the first. */
 const activeControllers = new WeakMap<HTMLElement, JustifyController>();
 /** Maps live controllers to their batchable layout jobs for `relayoutAll()`. */
-const controllerJobs = new WeakMap<JustifyController, { job: LayoutJob; markFull: () => void }>();
+const controllerJobs = new WeakMap<
+  JustifyController,
+  { job: LayoutJob; markFull: () => void; markResize: () => void }
+>();
 
 interface Paragraph {
   controller: JustifyController;
@@ -299,6 +303,7 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
     }
     if (targetWidth <= 0) return;
     lastWidth = targetWidth;
+    syncObservedWidth(el, targetWidth);
     stale = false;
     const lines = layoutParagraph(prepared, targetWidth, options, hangRoom);
     const resizeOnly = hadRenderer && pendingResize && !pendingFull;
@@ -485,6 +490,9 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
     markFull: () => {
       if (!destroyed) pendingFull = true;
     },
+    markResize: () => {
+      if (!destroyed) pendingResize = true;
+    },
   });
 
   return {
@@ -526,12 +534,17 @@ function resolveTargets(
  * Synchronously re-runs layout and DOM commit for all `controllers` in a single batch,
  * reading all widths before any DOM writes so the page lays out once instead of once per paragraph.
  */
-export function relayoutAll(controllers: Iterable<JustifyController>): void {
+export function relayoutAll(
+  controllers: Iterable<JustifyController>,
+  relayoutOptions?: { resizeOnly?: boolean }
+): void {
   const batch: Array<[LayoutJob, number | null]> = [];
+  const resizeOnly = relayoutOptions?.resizeOnly === true;
   for (const c of controllers) {
     const entry = controllerJobs.get(c);
     if (!entry) continue;
-    entry.markFull();
+    if (resizeOnly) entry.markResize();
+    else entry.markFull();
     batch.push([entry.job, null]);
   }
   if (batch.length > 0) runLayoutBatch(batch);
