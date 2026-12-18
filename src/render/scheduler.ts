@@ -51,10 +51,66 @@ function flushNow(): void {
   flushScheduled();
 }
 
+interface BatchReadCache {
+  styles: Map<Element, CSSStyleDeclaration>;
+  rects: Map<Element, DOMRect>;
+  viewportWidth: number | null;
+}
+
+let activeReadCache: BatchReadCache | null = null;
+
+/** Runs `fn` with a synchronous style/geometry read cache; cleared in `finally` before writes. */
+export function withBatchReadCache<T>(fn: () => T): T {
+  if (activeReadCache) return fn();
+  activeReadCache = {
+    styles: new Map(),
+    rects: new Map(),
+    viewportWidth: null,
+  };
+  try {
+    return fn();
+  } finally {
+    activeReadCache = null;
+  }
+}
+
+export function getCachedComputedStyle(el: Element): CSSStyleDeclaration {
+  if (!activeReadCache) return getComputedStyle(el);
+  let cs = activeReadCache.styles.get(el);
+  if (!cs) {
+    cs = getComputedStyle(el);
+    activeReadCache.styles.set(el, cs);
+  }
+  return cs;
+}
+
+export function getCachedRect(el: Element): DOMRect {
+  if (!activeReadCache) return el.getBoundingClientRect();
+  let rect = activeReadCache.rects.get(el);
+  if (!rect) {
+    rect = el.getBoundingClientRect();
+    activeReadCache.rects.set(el, rect);
+  }
+  return rect;
+}
+
+export function getCachedViewportWidth(): number {
+  if (!activeReadCache) {
+    return document.documentElement.clientWidth || window.innerWidth;
+  }
+  if (activeReadCache.viewportWidth === null) {
+    activeReadCache.viewportWidth =
+      document.documentElement.clientWidth || window.innerWidth;
+  }
+  return activeReadCache.viewportWidth;
+}
+
 /** Runs the three phases over `batch` synchronously. */
 export function runLayoutBatch(batch: Array<[LayoutJob, number | null]>): void {
-  for (const [job] of batch) job.prepare();
-  for (const [job, width] of batch) job.measure(width);
+  withBatchReadCache(() => {
+    for (const [job] of batch) job.prepare();
+    for (const [job, width] of batch) job.measure(width);
+  });
   for (const [job] of batch) job.commit();
 }
 
@@ -102,17 +158,22 @@ function startWatching(): void {
 
 function pollWidths(): void {
   watchFrameId = 0;
-  // Reads first, all of them, then the handlers, which only queue layout jobs
-  const read = Array.from(resizeHandlers.keys(), (el) => [el, widthReaders.get(el)?.() ?? 0] as const);
   let changed = false;
-  for (const [el, width] of read) {
-    const last = lastWidths.get(el);
-    if (last !== undefined && Math.abs(width - last) <= 0.5) continue;
-    lastWidths.set(el, width);
-    if (last === undefined) continue;
-    changed = true;
-    resizeHandlers.get(el)?.(width);
-  }
+  withBatchReadCache(() => {
+    // Reads first, all of them, then the handlers, which only queue layout jobs
+    const read = Array.from(
+      resizeHandlers.keys(),
+      (el) => [el, widthReaders.get(el)?.() ?? 0] as const
+    );
+    for (const [el, width] of read) {
+      const last = lastWidths.get(el);
+      if (last !== undefined && Math.abs(width - last) <= 0.5) continue;
+      lastWidths.set(el, width);
+      if (last === undefined) continue;
+      changed = true;
+      resizeHandlers.get(el)?.(width);
+    }
+  });
   if (pending.size) flushNow();
   watchFramesLeft = changed ? WATCH_IDLE_FRAMES : watchFramesLeft - 1;
   if (watchFramesLeft > 0) watchFrameId = requestAnimationFrame(pollWidths);

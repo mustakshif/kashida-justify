@@ -1,4 +1,4 @@
-import { justify, type JustifyController, type JustifyOptions } from '../src/index';
+import { justifyAll, relayoutAll, type JustifyController, type JustifyOptions } from '../src/index';
 
 type Rhythm = 'compact' | 'expansive';
 
@@ -204,8 +204,8 @@ async function mount(): Promise<void> {
     // Offline or blocked fonts: justify against whatever face renders
   }
   if (token !== mountToken || state.native) return;
-  controllers = paragraphs.map((el) => justify(el, options()));
-  timed(() => controllers.forEach((c) => c.relayout()));
+  controllers = justifyAll(paragraphs, options());
+  timed(() => relayoutAll(controllers));
   readLiveAlternates();
 }
 

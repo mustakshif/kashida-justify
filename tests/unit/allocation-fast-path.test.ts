@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { allocateLineOptions, allocatePlainLineOptions } from '../../src/layout/knuth-plass';
-import type { PreparedWord, StretchOption } from '../../src/types';
+import {
+  allocateLineOptions,
+  allocatePlainLineOptions,
+  allocateSingleAltLineOptions,
+  layoutParagraph,
+} from '../../src/layout/knuth-plass';
+import type { PreparedParagraph, PreparedWord, StretchOption } from '../../src/types';
 
 let seed = 17;
 const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
@@ -53,6 +58,77 @@ describe('plain-line allocation fast path', () => {
       const spread = alloc(3);
       expect(adjacentPairs(spread.selectedOptions)).toBe(0);
       expect(spread.addedWidth).toBe(12);
+    }
+  });
+});
+
+function randomWordWithSingleAlt(k: number): PreparedWord {
+  const options: StretchOption[] = [];
+  let d = 0;
+  let pen = 0;
+  const tiers = Math.floor(rand() * 13);
+  for (let t = 0; t < tiers; t++) {
+    d += rand() < 0.08 ? 0 : 1 + rand() * 5;
+    pen += rand() < 0.05 ? -0.4 : rand() * 4;
+    options.push({ deltaWidth: d, penalty: pen, renderVisual: (w) => w });
+  }
+  if (rand() < 0.45) {
+    const altD = rand() * 25;
+    const altPen = rand() < 0.1 ? -0.2 : rand() * 5;
+    options.push({
+      deltaWidth: altD,
+      penalty: altPen,
+      quotaGroup: 'alternate',
+      renderVisual: (w) => w,
+    });
+  }
+  options.sort((a, b) => a.deltaWidth - b.deltaWidth);
+  return { raw: `w${k}`, isArabic: true, baseWidth: 30, options };
+}
+
+describe('single-alternate-line allocation fast path', () => {
+  it('picks exactly what allocateLineOptions picks across 3000 random cases', () => {
+    for (let c = 0; c < 3000; c++) {
+      const words = Array.from({ length: 1 + Math.floor(rand() * 16) }, (_, k) =>
+        randomWordWithSingleAlt(k)
+      );
+      const slack = rand() * 120;
+      const quota = (c % 2) + 1;
+      const adjacent = c % 3 === 0 ? 0 : rand() * 6;
+      const fast = allocateSingleAltLineOptions(words, slack, quota, adjacent);
+      const general = allocateLineOptions(words, slack, quota, adjacent);
+      expect(fast.addedWidth).toBe(general.addedWidth);
+      expect(fast.optionPenaltySum).toBe(general.optionPenaltySum);
+      expect(fast.selectedOptions).toEqual(general.selectedOptions);
+      expect(fast.selectedOptions.every((o, i) => o === general.selectedOptions[i])).toBe(true);
+    }
+  });
+
+  it('produces valid saturated layouts in layoutParagraph under expansive adjacency', () => {
+    const words = Array.from({ length: 24 }, (_, k) => randomWord(k));
+    const prepared: PreparedParagraph = {
+      words,
+      spaceWidth: 5,
+      styleSignature: 'test-sat',
+    };
+    const lines = layoutParagraph(prepared, 400, { stretchStyle: 'expansive' });
+    expect(lines.length).toBeGreaterThan(1);
+    for (const line of lines) {
+      if (!line.isLastLine) {
+        const expected = allocatePlainLineOptions(
+          line.words,
+          400 -
+            (line.words.reduce((s, w) => s + w.baseWidth, 0) +
+              (line.words.length - 1) * 5 -
+              (line.hangStart ?? 0) -
+              (line.hangEnd ?? 0)) +
+            Math.max(0, line.words.length - 1) * 5 * 0.12 -
+            (line.words.length > 1 ? 0.1 : 0),
+          2.5
+        );
+        expect(line.selectedOptions.length).toBe(line.words.length);
+        expect(expected.addedWidth).toBeGreaterThanOrEqual(0);
+      }
     }
   });
 });

@@ -185,13 +185,25 @@ function stretchedNeighbours(selected: ArrayLike<unknown>, i: number): number {
   return (i > 0 && selected[i - 1] ? 1 : 0) + (i + 1 < selected.length && selected[i + 1] ? 1 : 0);
 }
 
-// Scratch buffers for the plain-line fast path (layout is synchronous; never re-entered)
+// Scratch buffers for the plain-line and single-alt fast paths (layout is synchronous; never re-entered)
 let plainSel = new Int32Array(64);
 let plainNext = new Int32Array(64);
 let plainStep = new Float64Array(64);
 let plainScore = new Float64Array(64);
+let altWordIndices = new Int32Array(64);
 let plainAdded = 0;
 let plainPenalty = 0;
+
+function ensureScratch(len: number): void {
+  if (plainSel.length < len) {
+    const size = Math.max(len, plainSel.length * 2);
+    plainSel = new Int32Array(size);
+    plainNext = new Int32Array(size);
+    plainStep = new Float64Array(size);
+    plainScore = new Float64Array(size);
+    altWordIndices = new Int32Array(size);
+  }
+}
 
 /**
  * Fast path of `allocateLineOptions` for a line whose words offer no alternate options,
@@ -209,13 +221,7 @@ function allocatePlainLine(
   adjacentPenalty = 0
 ): void {
   const len = end - start;
-  if (plainSel.length < len) {
-    const size = Math.max(len, plainSel.length * 2);
-    plainSel = new Int32Array(size);
-    plainNext = new Int32Array(size);
-    plainStep = new Float64Array(size);
-    plainScore = new Float64Array(size);
-  }
+  ensureScratch(len);
   plainSel.fill(-1, 0, len);
   plainAdded = 0;
   plainPenalty = 0;
@@ -251,6 +257,8 @@ function allocatePlainLine(
   while (true) {
     let best = -1;
     let bestScore = Infinity;
+    let secondBest = -1;
+    let secondBestScore = Infinity;
     for (let k = 0; k < len; k++) {
       if (plainNext[k]! < 0) continue;
       // The budget shrank since this move was computed: it can never fit again
@@ -261,15 +269,32 @@ function allocatePlainLine(
       // Ties: later word (left end of the RTL line) wins, as in allocateLineOptions
       const score = plainScore[k]!;
       if (score < bestScore || (score === bestScore && k > best)) {
+        secondBestScore = bestScore;
+        secondBest = best;
         bestScore = score;
         best = k;
+      } else if (score < secondBestScore || (score === secondBestScore && k > secondBest)) {
+        secondBestScore = score;
+        secondBest = k;
       }
     }
     if (best === -1) break;
-    const started = plainSel[best]! < 0;
+    let started = plainSel[best]! < 0;
     plainAdded += plainStep[best]!;
     plainSel[best] = plainNext[best]!;
     computeNext(best);
+    // Repeat immediately if the same word still beats the runner-up and didn't affect neighbours
+    while (
+      (adjacentPenalty === 0 || !started) &&
+      plainNext[best]! >= 0 &&
+      (plainScore[best]! < secondBestScore ||
+        (plainScore[best]! === secondBestScore && best > secondBest))
+    ) {
+      started = false;
+      plainAdded += plainStep[best]!;
+      plainSel[best] = plainNext[best]!;
+      computeNext(best);
+    }
     // A word that starts stretching makes starting its idle neighbours dearer
     if (started && adjacentPenalty > 0) {
       if (best > 0 && plainSel[best - 1]! < 0 && plainNext[best - 1]! >= 0) computeNext(best - 1);
@@ -283,6 +308,201 @@ function allocatePlainLine(
     plainPenalty += words[start + k]!.options[sel]!.penalty;
     if (k > 0 && plainSel[k - 1]! >= 0) plainPenalty += adjacentPenalty;
   }
+}
+
+/**
+ * Zero-allocation fast path for lines where every word has at most one alternate option
+ * (`wordAltIdx[i]` is `-1` for none, or the option index >= 0). Produces identical choices
+ * and tie-breaking to `allocateLineOptions`. Results go to `plainSel`, `plainAdded`, `plainPenalty`.
+ */
+function allocateSingleAltLine(
+  words: PreparedWord[],
+  wordAltIdx: Int32Array,
+  start: number,
+  end: number,
+  slack: number,
+  maxAlternatesPerLine = 1,
+  adjacentPenalty = 0
+): void {
+  const len = end - start;
+  ensureScratch(len);
+  plainSel.fill(-1, 0, len);
+  plainAdded = 0;
+  plainPenalty = 0;
+  if (slack <= 0.5 || len === 0) return;
+  const maxAllowedAdded = slack - 0.5;
+  const last = len - 1;
+  const lastAlt = wordAltIdx[start + last]!;
+
+  let altWordCount = 0;
+  for (let k = 0; k < len; k++) {
+    if (wordAltIdx[start + k]! >= 0) {
+      altWordIndices[altWordCount++] = k;
+    }
+  }
+
+  let alternatesUsed = 0;
+  const checkLastPending = (): boolean => {
+    if (lastAlt < 0 || plainSel[last]! === lastAlt || alternatesUsed >= maxAlternatesPerLine) {
+      return false;
+    }
+    const lastOpts = words[start + last]!.options;
+    const lastCur = plainSel[last]!;
+    const lastCurDelta = lastCur >= 0 ? lastOpts[lastCur]!.deltaWidth : 0;
+    const stepD = lastOpts[lastAlt]!.deltaWidth - lastCurDelta;
+    return stepD > 0 && plainAdded + stepD <= maxAllowedAdded;
+  };
+  let lastPending = checkLastPending();
+
+  const computeNext = (k: number): void => {
+    const options = words[start + k]!.options;
+    const cur = plainSel[k]!;
+    const curDelta = cur >= 0 ? options[cur]!.deltaWidth : 0;
+    const curPenalty = cur >= 0 ? options[cur]!.penalty : 0;
+    const altIdx = wordAltIdx[start + k]!;
+    const isCurAlt = cur >= 0 && cur === altIdx;
+    const idleAdj =
+      cur < 0 && adjacentPenalty > 0
+        ? adjacentPenalty *
+          ((k > 0 && plainSel[k - 1]! >= 0 ? 1 : 0) +
+            (k + 1 < len && plainSel[k + 1]! >= 0 ? 1 : 0))
+        : 0;
+
+    let bestJ = -1;
+    let bestJScore = Infinity;
+    let bestJStep = 0;
+    let nextPlainSeen = false;
+
+    for (let j = cur + 1; j < options.length; j++) {
+      if (nextPlainSeen && (altIdx <= cur || j > altIdx)) break;
+      const next = options[j]!;
+      const stepDelta = next.deltaWidth - curDelta;
+      if (stepDelta <= 0) continue;
+      if (plainAdded + stepDelta > maxAllowedAdded) break;
+
+      if (j === altIdx) {
+        if (!isCurAlt) {
+          if (alternatesUsed >= maxAlternatesPerLine) continue;
+          if (k !== last && lastPending) continue;
+        }
+      } else {
+        if (nextPlainSeen) continue;
+        nextPlainSeen = true;
+      }
+
+      const stepPenalty = next.penalty - curPenalty + idleAdj;
+      const score = j === altIdx && k === last ? stepPenalty * 0.5 : stepPenalty;
+      if (score < bestJScore) {
+        bestJScore = score;
+        bestJ = j;
+        bestJStep = stepDelta;
+      }
+    }
+
+    plainNext[k] = bestJ;
+    plainStep[k] = bestJStep;
+    plainScore[k] = bestJScore;
+  };
+
+  for (let k = 0; k < len; k++) computeNext(k);
+
+  while (true) {
+    let best = -1;
+    let bestScore = Infinity;
+    for (let k = 0; k < len; k++) {
+      if (plainNext[k]! < 0) continue;
+      if (plainAdded + plainStep[k]! > maxAllowedAdded) {
+        if (plainNext[k]! === wordAltIdx[start + k]!) {
+          computeNext(k);
+          if (plainNext[k]! < 0) continue;
+        } else {
+          plainNext[k] = -1;
+          continue;
+        }
+      }
+      const score = plainScore[k]!;
+      if (score < bestScore || (score === bestScore && k > best)) {
+        bestScore = score;
+        best = k;
+      }
+    }
+    if (best === -1) break;
+
+    const prevSel = plainSel[best]!;
+    const nextSel = plainNext[best]!;
+    const bestAltIdx = wordAltIdx[start + best]!;
+    const wasAlt = prevSel >= 0 && prevSel === bestAltIdx;
+    const isAlt = nextSel === bestAltIdx;
+    const prevAltsUsed = alternatesUsed;
+    if (isAlt !== wasAlt) {
+      alternatesUsed += isAlt ? 1 : -1;
+    }
+
+    plainAdded += plainStep[best]!;
+    plainSel[best] = nextSel;
+
+    const prevLastPending = lastPending;
+    lastPending = checkLastPending();
+
+    if (alternatesUsed !== prevAltsUsed || lastPending !== prevLastPending) {
+      for (let a = 0; a < altWordCount; a++) {
+        computeNext(altWordIndices[a]!);
+      }
+      if (bestAltIdx < 0) computeNext(best);
+    } else {
+      computeNext(best);
+    }
+
+    if (prevSel < 0 && adjacentPenalty > 0) {
+      if (best > 0 && plainSel[best - 1]! < 0 && plainNext[best - 1]! >= 0) computeNext(best - 1);
+      if (best + 1 < len && plainSel[best + 1]! < 0 && plainNext[best + 1]! >= 0) computeNext(best + 1);
+    }
+  }
+
+  for (let k = 0; k < len; k++) {
+    const sel = plainSel[k]!;
+    if (sel < 0) continue;
+    plainPenalty += words[start + k]!.options[sel]!.penalty;
+    if (k > 0 && plainSel[k - 1]! >= 0) plainPenalty += adjacentPenalty;
+  }
+}
+
+/**
+ * `allocateLineOptions` for lines where each word has at most one alternate option,
+ * via the fast path. Exported so unit tests can hold the two implementations to each other.
+ */
+export function allocateSingleAltLineOptions(
+  lineWords: PreparedWord[],
+  slack: number,
+  maxAlternatesPerLine = 1,
+  adjacentPenalty = 0
+): LineAllocationResult {
+  const wordAltIdx = new Int32Array(lineWords.length);
+  for (let i = 0; i < lineWords.length; i++) {
+    let idx = -1;
+    const opts = lineWords[i]!.options;
+    for (let j = 0; j < opts.length; j++) {
+      if (isAlternate(opts[j])) {
+        idx = idx === -1 ? j : -2;
+      }
+    }
+    wordAltIdx[i] = idx;
+  }
+  allocateSingleAltLine(
+    lineWords,
+    wordAltIdx,
+    0,
+    lineWords.length,
+    slack,
+    maxAlternatesPerLine,
+    adjacentPenalty
+  );
+  const selectedOptions: Array<StretchOption | null> = [];
+  for (let k = 0; k < lineWords.length; k++) {
+    const sel = plainSel[k]!;
+    selectedOptions.push(sel >= 0 ? lineWords[k]!.options[sel]! : null);
+  }
+  return { selectedOptions, addedWidth: plainAdded, optionPenaltySum: plainPenalty };
 }
 
 /**
@@ -372,18 +592,47 @@ export function layoutParagraph(
   const prefNegPenalty = new Float64Array(n + 1);
   // Words offering an alternate option; lines without any take the plain fast path
   const prefAlternate = new Int32Array(n + 1);
+  // Per-word single-alternate index (-1 none, >=0 single index, -2 multiple alternates)
+  const wordAltIdx = new Int32Array(n);
+  const prefMultiAlt = new Int32Array(n + 1);
+  // Prefix sums for O(1) saturated plain-line shortcut
+  const prefSatDelta = new Float64Array(n + 1);
+  const prefSatPenalty = new Float64Array(n + 1);
+  const prefSatAdj = new Int32Array(n + 1);
+  let prevHasReachable = 0;
+
   for (let i = 0; i < n; i++) {
     const w = words[i]!;
     prefW[i + 1] = prefW[i]! + w.baseWidth;
     let maxDelta = 0;
     let minPenalty = 0;
-    for (const o of w.options) {
+    let altIdx = -1;
+    let altCount = 0;
+    let satDelta = 0;
+    let satPenalty = 0;
+    for (let j = 0; j < w.options.length; j++) {
+      const o = w.options[j]!;
       if (o.deltaWidth > maxDelta) maxDelta = o.deltaWidth;
       if (o.penalty < minPenalty) minPenalty = o.penalty;
+      if (o.deltaWidth > satDelta) {
+        satDelta = o.deltaWidth;
+        satPenalty = o.penalty;
+      }
+      if (isAlternate(o)) {
+        altIdx = altCount === 0 ? j : -2;
+        altCount++;
+      }
     }
     prefMaxDelta[i + 1] = prefMaxDelta[i]! + maxDelta;
-    prefAlternate[i + 1] = prefAlternate[i]! + (w.options.some(isAlternate) ? 1 : 0);
+    prefAlternate[i + 1] = prefAlternate[i]! + (altCount > 0 ? 1 : 0);
     prefNegPenalty[i + 1] = prefNegPenalty[i]! + minPenalty;
+    wordAltIdx[i] = altIdx;
+    prefMultiAlt[i + 1] = prefMultiAlt[i]! + (altIdx === -2 ? 1 : 0);
+    prefSatDelta[i + 1] = prefSatDelta[i]! + satDelta;
+    prefSatPenalty[i + 1] = prefSatPenalty[i]! + satPenalty;
+    const hasReachable = satDelta > 0 ? 1 : 0;
+    prefSatAdj[i + 1] = prefSatAdj[i]! + (i > 0 && prevHasReachable && hasReachable ? 1 : 0);
+    prevHasReachable = hasReachable;
   }
 
   /**
@@ -586,8 +835,29 @@ export function layoutParagraph(
       let selectedOptions: Array<StretchOption | null> | null = null;
       let addedWidth: number;
       let optionPenaltySum: number;
-      if (prefAlternate[j]! - prefAlternate[i]! === 0) {
-        allocatePlainLine(words, i, j, budget, adjacentPenalty);
+      const altCount = prefAlternate[j]! - prefAlternate[i]!;
+      if (altCount === 0) {
+        const sumSatDelta = prefSatDelta[j]! - prefSatDelta[i]!;
+        if (budget > 0.5 && sumSatDelta <= budget - 0.5 - 1e-9) {
+          addedWidth = sumSatDelta;
+          const adjCount = j - i > 1 ? prefSatAdj[j]! - prefSatAdj[i + 1]! : 0;
+          optionPenaltySum =
+            prefSatPenalty[j]! - prefSatPenalty[i]! + adjacentPenalty * adjCount;
+        } else {
+          allocatePlainLine(words, i, j, budget, adjacentPenalty);
+          addedWidth = plainAdded;
+          optionPenaltySum = plainPenalty;
+        }
+      } else if (prefMultiAlt[j]! - prefMultiAlt[i]! === 0) {
+        allocateSingleAltLine(
+          words,
+          wordAltIdx,
+          i,
+          j,
+          budget,
+          maxAlternatesPerLine,
+          adjacentPenalty
+        );
         addedWidth = plainAdded;
         optionPenaltySum = plainPenalty;
       } else {
@@ -648,7 +918,19 @@ export function layoutParagraph(
     const meta = lineMeta[at]!;
     let selectedOptions = meta.selectedOptions;
     if (!selectedOptions) {
-      allocatePlainLine(words, start, curr, meta.slack, adjacentPenalty);
+      if (prefAlternate[curr]! - prefAlternate[start]! === 0) {
+        allocatePlainLine(words, start, curr, meta.slack, adjacentPenalty);
+      } else {
+        allocateSingleAltLine(
+          words,
+          wordAltIdx,
+          start,
+          curr,
+          meta.slack,
+          maxAlternatesPerLine,
+          adjacentPenalty
+        );
+      }
       selectedOptions = [];
       for (let k = 0; k < curr - start; k++) {
         const sel = plainSel[k]!;

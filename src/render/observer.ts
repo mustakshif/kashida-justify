@@ -18,6 +18,9 @@ import {
   type TokenMetadata,
 } from './inline-tree';
 import {
+  getCachedComputedStyle,
+  getCachedRect,
+  getCachedViewportWidth,
   isNearViewport,
   observeIntersection,
   observeResize,
@@ -47,10 +50,10 @@ function getSharedMeasurer(): TextMeasurer {
  * A vertical scrollbar is excluded too.
  */
 function getContentBoxWidth(el: HTMLElement): number {
-  const rectWidth = el.getBoundingClientRect().width;
+  const rectWidth = getCachedRect(el).width;
   const borderBox =
     Math.abs(rectWidth - el.offsetWidth) < 1 ? rectWidth : el.offsetWidth;
-  const cs = getComputedStyle(el);
+  const cs = getCachedComputedStyle(el);
   const pl = parseFloat(cs.paddingLeft) || 0;
   const pr = parseFloat(cs.paddingRight) || 0;
   const bl = parseFloat(cs.borderLeftWidth) || 0;
@@ -84,19 +87,19 @@ function clipsOverflow(cs: CSSStyleDeclaration): boolean {
  * and never adds a scrollbar.
  */
 function readHangRoom(el: HTMLElement): HangRoom {
-  const rect = el.getBoundingClientRect();
-  const cs = getComputedStyle(el);
+  const rect = getCachedRect(el);
+  const cs = getCachedComputedStyle(el);
   const contentLeft =
     rect.left + (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0);
   const contentRight =
     rect.right - (parseFloat(cs.borderRightWidth) || 0) - (parseFloat(cs.paddingRight) || 0);
-  const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+  const viewportWidth = getCachedViewportWidth();
   let left = contentLeft;
   let right = viewportWidth - contentRight;
   for (let a: Element | null = el; a && a !== document.documentElement; ) {
-    const acs = a === el ? cs : getComputedStyle(a);
+    const acs = a === el ? cs : getCachedComputedStyle(a);
     if (a !== document.body && clipsOverflow(acs)) {
-      const r = a === el ? rect : a.getBoundingClientRect();
+      const r = a === el ? rect : getCachedRect(a);
       const clipLeft = r.left + a.clientLeft;
       left = Math.min(left, contentLeft - clipLeft);
       right = Math.min(right, clipLeft + a.clientWidth - contentRight);
@@ -141,6 +144,8 @@ function toStyledInputs(tokens: TokenMetadata[]): StyledTokenInput[] {
 
 /** Live controllers by host element, so a second justify() call replaces the first. */
 const activeControllers = new WeakMap<HTMLElement, JustifyController>();
+/** Maps live controllers to their batchable layout jobs for `relayoutAll()`. */
+const controllerJobs = new WeakMap<JustifyController, { job: LayoutJob; markFull: () => void }>();
 
 interface Paragraph {
   controller: JustifyController;
@@ -268,7 +273,10 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
   function measure(knownWidth: number | null): void {
     if (destroyed) return;
     targetWidth = knownWidth ?? getContentBoxWidth(el);
-    hostWordSpacing = parseFloat(getComputedStyle(el).wordSpacing) || 0;
+    hostWordSpacing =
+      knownWidth !== null && !needsPrepare && currentRootProfile
+        ? parseFloat(currentRootProfile.wordSpacing) || 0
+        : parseFloat(getCachedComputedStyle(el).wordSpacing) || 0;
     hangRoom = options?.hangingPunctuation === false ? { start: 0, end: 0 } : readHangRoom(el);
   }
 
@@ -367,7 +375,7 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
 
   function rootFontChanged(): boolean {
     if (!currentRootProfile) return false;
-    const cs = getComputedStyle(el);
+    const cs = getCachedComputedStyle(el);
     return (
       `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}` !==
       currentRootProfile.font
@@ -425,6 +433,7 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
       document.fonts.removeEventListener('loading', onFontLoading);
     }
     renderer?.destroy();
+    controllerJobs.delete(controller);
     if (activeControllers.get(el) === controller) {
       activeControllers.delete(el);
     }
@@ -461,6 +470,12 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
     destroy,
   };
   activeControllers.set(el, controller);
+  controllerJobs.set(controller, {
+    job,
+    markFull: () => {
+      if (!destroyed) pendingFull = true;
+    },
+  });
 
   return {
     controller,
@@ -495,6 +510,21 @@ function resolveTargets(
   if (typeof targets !== 'string') return Array.from(targets);
   const scope = root ?? (typeof document !== 'undefined' ? document : null);
   return scope ? Array.from(scope.querySelectorAll<HTMLElement>(targets)) : [];
+}
+
+/**
+ * Synchronously re-runs layout and DOM commit for all `controllers` in a single batch,
+ * reading all widths before any DOM writes so the page lays out once instead of once per paragraph.
+ */
+export function relayoutAll(controllers: Iterable<JustifyController>): void {
+  const batch: Array<[LayoutJob, number | null]> = [];
+  for (const c of controllers) {
+    const entry = controllerJobs.get(c);
+    if (!entry) continue;
+    entry.markFull();
+    batch.push([entry.job, null]);
+  }
+  if (batch.length > 0) runLayoutBatch(batch);
 }
 
 /**
