@@ -1,6 +1,6 @@
 import type { LineLayout } from '../types';
 import type { TokenMetadata } from './inline-tree';
-import { earlyBreakLines, hangBox, renderLines, repadEarlyBreaks } from './lines';
+import { renderLines, repadEarlyBreaks, type HangBox } from './lines';
 
 export interface CDomRenderer {
   render(
@@ -10,13 +10,22 @@ export interface CDomRenderer {
     tokens: TokenMetadata[],
     hostWordSpacing: number,
     /** Render the visual layer now and the interactive layer once the width settles */
-    deferInteractive?: boolean
+    deferInteractive: boolean,
+    earlyBreaks: boolean[],
+    box: HangBox
   ): void;
   /**
    * Updates the DOM for `lines` that render like the current ones (see `sameRendering`) at a
    * new width: only the padding of early-break lines changes.
    */
-  repad(lines: LineLayout[], spaceWidth: number, targetWidth: number, hostWordSpacing: number): void;
+  repad(
+    lines: LineLayout[],
+    spaceWidth: number,
+    targetWidth: number,
+    hostWordSpacing: number,
+    earlyBreaks: boolean[],
+    box: HangBox
+  ): void;
   destroy(): void;
 }
 
@@ -132,6 +141,8 @@ export function createCDomRenderer(
     targetWidth: number;
     tokens: TokenMetadata[];
     hostWordSpacing: number;
+    earlyBreaks: boolean[];
+    box: HangBox;
   }
   /** The interactive layer's render, waiting for the width to settle (null: up to date). */
   let pendingInteractive: InteractiveRender | null = null;
@@ -143,7 +154,7 @@ export function createCDomRenderer(
     const job = pendingInteractive;
     pendingInteractive = null;
     if (!job) return;
-    const box = hangBox(job.lines);
+    const { box } = job;
     interactiveEl.style.insetInlineStart = `${(-box.start).toFixed(2)}px`;
     interactiveEl.style.insetInlineEnd = `${(-box.end).toFixed(2)}px`;
     interactiveEl.style.overflow = '';
@@ -152,7 +163,7 @@ export function createCDomRenderer(
       kind: 'interactive',
       disablePointerEvents: false,
       keepIds: true,
-    }, job.hostWordSpacing, box);
+    }, job.hostWordSpacing, box, job.earlyBreaks);
     interactiveEl.replaceChildren(interactiveFrag);
   }
 
@@ -179,10 +190,11 @@ export function createCDomRenderer(
     tokens: TokenMetadata[],
     // Read by the caller in the batched read phase, so rendering never forces a style recalc
     hostWordSpacing: number,
-    deferInteractive = false
+    deferInteractive: boolean,
+    earlyBreaks: boolean[],
+    box: HangBox
   ): void {
     // Widen both layers into the room punctuation hangs into (see hangBox)
-    const box = hangBox(lines);
     visualEl.style.marginInlineStart = box.start > 0 ? `${(-box.start).toFixed(2)}px` : '';
     visualEl.style.marginInlineEnd = box.end > 0 ? `${(-box.end).toFixed(2)}px` : '';
     const visualFrag = document.createDocumentFragment();
@@ -191,24 +203,31 @@ export function createCDomRenderer(
       disablePointerEvents: true,
       keepIds: false,
       bidiMarks: true,
-    }, hostWordSpacing, box);
+    }, hostWordSpacing, box, earlyBreaks);
     visualEl.replaceChildren(visualFrag);
-    scheduleInteractive({ lines, spaceWidth, targetWidth, tokens, hostWordSpacing }, deferInteractive);
+    scheduleInteractive(
+      { lines, spaceWidth, targetWidth, tokens, hostWordSpacing, earlyBreaks, box },
+      deferInteractive
+    );
   }
 
   function repad(
     lines: LineLayout[],
     spaceWidth: number,
     targetWidth: number,
-    hostWordSpacing: number
+    hostWordSpacing: number,
+    earlyBreaks: boolean[],
+    box: HangBox
   ): void {
-    const early = earlyBreakLines(lines, spaceWidth, targetWidth, hangBox(lines));
-    repadEarlyBreaks(visualEl, lines, early, targetWidth, hostWordSpacing);
+    repadEarlyBreaks(visualEl, lines, earlyBreaks, targetWidth, hostWordSpacing);
     if (pendingInteractive) {
       // Still waiting: render it later at this width, and keep waiting for the width to settle
-      scheduleInteractive({ ...pendingInteractive, lines, targetWidth, hostWordSpacing }, true);
+      scheduleInteractive(
+        { ...pendingInteractive, lines, targetWidth, hostWordSpacing, earlyBreaks, box },
+        true
+      );
     } else {
-      repadEarlyBreaks(interactiveEl, lines, early, targetWidth, hostWordSpacing);
+      repadEarlyBreaks(interactiveEl, lines, earlyBreaks, targetWidth, hostWordSpacing);
     }
   }
 

@@ -328,7 +328,9 @@ export function renderLines(
   layer: LayerOptions,
   hostWordSpacing: number,
   /** `hangBox(lines)`: how far the layer is widened past each edge */
-  box: HangBox = { start: 0, end: 0 }
+  box: HangBox = { start: 0, end: 0 },
+  /** Precomputed `earlyBreakLines(lines, spaceWidth, targetWidth, box)` */
+  earlyBreaks: boolean[] = earlyBreakLines(lines, spaceWidth, targetWidth, box)
 ): void {
   const appendOpts = {
     disablePointerEvents: layer.disablePointerEvents,
@@ -338,7 +340,6 @@ export function renderLines(
   let tokenOffset = 0;
   let atParagraphStart = true;
   let prevEndedWithBreak = false;
-  const earlyBreaks = earlyBreakLines(lines, spaceWidth, targetWidth, box);
 
   function flush(): void {
     if (pending.length === 0) return;

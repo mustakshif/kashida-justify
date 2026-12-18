@@ -1,6 +1,6 @@
 import type { LineLayout } from '../types';
 import type { TokenMetadata } from './inline-tree';
-import { earlyBreakLines, hangBox, renderLines, repadEarlyBreaks } from './lines';
+import { renderLines, repadEarlyBreaks, type HangBox } from './lines';
 
 export interface SingleDomRenderer {
   render(
@@ -8,10 +8,20 @@ export interface SingleDomRenderer {
     spaceWidth: number,
     targetWidth: number,
     tokens: TokenMetadata[],
-    hostWordSpacing: number
+    hostWordSpacing: number,
+    deferInteractive: boolean,
+    earlyBreaks: boolean[],
+    box: HangBox
   ): void;
   /** See `CDomRenderer.repad`. */
-  repad(lines: LineLayout[], spaceWidth: number, targetWidth: number, hostWordSpacing: number): void;
+  repad(
+    lines: LineLayout[],
+    spaceWidth: number,
+    targetWidth: number,
+    hostWordSpacing: number,
+    earlyBreaks: boolean[],
+    box: HangBox
+  ): void;
   destroy(): void;
 }
 
@@ -63,15 +73,17 @@ export function createSingleDomRenderer(
     targetWidth: number,
     tokens: TokenMetadata[],
     // Read by the caller in the batched read phase, so rendering never forces a style recalc
-    hostWordSpacing: number
+    hostWordSpacing: number,
+    _deferInteractive: boolean,
+    earlyBreaks: boolean[],
+    box: HangBox
   ): void {
-    const box = hangBox(lines);
     const frag = document.createDocumentFragment();
     renderLines(frag, lines, spaceWidth, targetWidth, tokens, {
       kind: 'visual',
       disablePointerEvents: false,
       keepIds: true,
-    }, hostWordSpacing, box);
+    }, hostWordSpacing, box, earlyBreaks);
     if (box.start > 0 || box.end > 0) {
       // Punctuation hangs past a line edge: one block for the whole paragraph, widened into
       // the hang room (see hangBox)
@@ -89,10 +101,11 @@ export function createSingleDomRenderer(
     lines: LineLayout[],
     spaceWidth: number,
     targetWidth: number,
-    hostWordSpacing: number
+    hostWordSpacing: number,
+    earlyBreaks: boolean[],
+    _box: HangBox
   ): void {
-    const early = earlyBreakLines(lines, spaceWidth, targetWidth, hangBox(lines));
-    repadEarlyBreaks(hostEl, lines, early, targetWidth, hostWordSpacing);
+    repadEarlyBreaks(hostEl, lines, earlyBreaks, targetWidth, hostWordSpacing);
   }
 
   function destroy(): void {

@@ -191,6 +191,10 @@ let plainNext = new Int32Array(64);
 let plainStep = new Float64Array(64);
 let plainScore = new Float64Array(64);
 let altWordIndices = new Int32Array(64);
+// Indexed binary min-heap over word indices, ordered by (score, -index) like the tie-break rule
+let heap = new Int32Array(64);
+let heapPos = new Int32Array(64);
+let heapSize = 0;
 let plainAdded = 0;
 let plainPenalty = 0;
 
@@ -202,7 +206,86 @@ function ensureScratch(len: number): void {
     plainStep = new Float64Array(size);
     plainScore = new Float64Array(size);
     altWordIndices = new Int32Array(size);
+    heap = new Int32Array(size);
+    heapPos = new Int32Array(size);
   }
+}
+
+/** Whether word k1's candidate move beats k2's: lower score, then later word. */
+function heapLess(k1: number, k2: number): boolean {
+  const s1 = plainScore[k1]!;
+  const s2 = plainScore[k2]!;
+  return s1 < s2 || (s1 === s2 && k1 > k2);
+}
+
+function heapSiftUp(i: number): void {
+  const k = heap[i]!;
+  while (i > 0) {
+    const parent = (i - 1) >> 1;
+    const pk = heap[parent]!;
+    if (!heapLess(k, pk)) break;
+    heap[i] = pk;
+    heapPos[pk] = i;
+    i = parent;
+  }
+  heap[i] = k;
+  heapPos[k] = i;
+}
+
+function heapSiftDown(i: number): void {
+  const k = heap[i]!;
+  const half = heapSize >> 1;
+  while (i < half) {
+    let child = i * 2 + 1;
+    const right = child + 1;
+    if (right < heapSize && heapLess(heap[right]!, heap[child]!)) child = right;
+    const ck = heap[child]!;
+    if (!heapLess(ck, k)) break;
+    heap[i] = ck;
+    heapPos[ck] = i;
+    i = child;
+  }
+  heap[i] = k;
+  heapPos[k] = i;
+}
+
+function heapRemoveAt(i: number): void {
+  const removed = heap[i]!;
+  const last = heap[--heapSize]!;
+  heapPos[removed] = -1;
+  if (i < heapSize) {
+    heap[i] = last;
+    heapPos[last] = i;
+    heapUpdate(last);
+  }
+}
+
+/** Inserts or updates word k according to its current `plainNext`/`plainScore`. */
+function heapUpdate(k: number): void {
+  const present = heapPos[k]! >= 0;
+  if (plainNext[k]! < 0) {
+    if (present) heapRemoveAt(heapPos[k]!);
+    return;
+  }
+  if (!present) {
+    heap[heapSize] = k;
+    heapPos[k] = heapSize;
+    heapSize++;
+    heapSiftUp(heapSize - 1);
+    return;
+  }
+  const i = heapPos[k]!;
+  if (i > 0 && heapLess(k, heap[i >> 1]!)) {
+    // heapSiftUp reads heap[i], which still holds k
+    heapSiftUp(i);
+  } else {
+    heapSiftDown(i);
+  }
+}
+
+function heapBuild(validCount: number): void {
+  heapSize = validCount;
+  for (let i = (validCount >> 1) - 1; i >= 0; i--) heapSiftDown(i);
 }
 
 /**
@@ -252,53 +335,54 @@ function allocatePlainLine(
       return;
     }
   };
-  for (let k = 0; k < len; k++) computeNext(k);
-
-  while (true) {
-    let best = -1;
-    let bestScore = Infinity;
-    let secondBest = -1;
-    let secondBestScore = Infinity;
-    for (let k = 0; k < len; k++) {
-      if (plainNext[k]! < 0) continue;
-      // The budget shrank since this move was computed: it can never fit again
-      if (plainAdded + plainStep[k]! > maxAllowedAdded) {
-        plainNext[k] = -1;
-        continue;
-      }
-      // Ties: later word (left end of the RTL line) wins, as in allocateLineOptions
-      const score = plainScore[k]!;
-      if (score < bestScore || (score === bestScore && k > best)) {
-        secondBestScore = bestScore;
-        secondBest = best;
-        bestScore = score;
-        best = k;
-      } else if (score < secondBestScore || (score === secondBestScore && k > secondBest)) {
-        secondBestScore = score;
-        secondBest = k;
-      }
+  heapPos.fill(-1, 0, len);
+  heapSize = 0;
+  for (let k = 0; k < len; k++) {
+    computeNext(k);
+    if (plainNext[k]! >= 0) {
+      heap[heapSize] = k;
+      heapPos[k] = heapSize;
+      heapSize++;
     }
-    if (best === -1) break;
+  }
+  heapBuild(heapSize);
+
+  while (heapSize > 0) {
+    const best = heap[0]!;
+    // The budget shrank since this move was computed: it can never fit again
+    if (plainNext[best]! < 0 || plainAdded + plainStep[best]! > maxAllowedAdded) {
+      plainNext[best] = -1;
+      heapRemoveAt(0);
+      continue;
+    }
     let started = plainSel[best]! < 0;
     plainAdded += plainStep[best]!;
     plainSel[best] = plainNext[best]!;
     computeNext(best);
+    heapUpdate(best);
     // Repeat immediately if the same word still beats the runner-up and didn't affect neighbours
     while (
       (adjacentPenalty === 0 || !started) &&
-      plainNext[best]! >= 0 &&
-      (plainScore[best]! < secondBestScore ||
-        (plainScore[best]! === secondBestScore && best > secondBest))
+      heapSize > 0 &&
+      heap[0] === best &&
+      plainNext[best]! >= 0
     ) {
       started = false;
       plainAdded += plainStep[best]!;
       plainSel[best] = plainNext[best]!;
       computeNext(best);
+      heapUpdate(best);
     }
     // A word that starts stretching makes starting its idle neighbours dearer
     if (started && adjacentPenalty > 0) {
-      if (best > 0 && plainSel[best - 1]! < 0 && plainNext[best - 1]! >= 0) computeNext(best - 1);
-      if (best + 1 < len && plainSel[best + 1]! < 0 && plainNext[best + 1]! >= 0) computeNext(best + 1);
+      if (best > 0 && plainSel[best - 1]! < 0 && plainNext[best - 1]! >= 0) {
+        computeNext(best - 1);
+        heapUpdate(best - 1);
+      }
+      if (best + 1 < len && plainSel[best + 1]! < 0 && plainNext[best + 1]! >= 0) {
+        computeNext(best + 1);
+        heapUpdate(best + 1);
+      }
     }
   }
 
@@ -404,29 +488,34 @@ function allocateSingleAltLine(
     plainScore[k] = bestJScore;
   };
 
-  for (let k = 0; k < len; k++) computeNext(k);
-
-  while (true) {
-    let best = -1;
-    let bestScore = Infinity;
-    for (let k = 0; k < len; k++) {
-      if (plainNext[k]! < 0) continue;
-      if (plainAdded + plainStep[k]! > maxAllowedAdded) {
-        if (plainNext[k]! === wordAltIdx[start + k]!) {
-          computeNext(k);
-          if (plainNext[k]! < 0) continue;
-        } else {
-          plainNext[k] = -1;
-          continue;
-        }
-      }
-      const score = plainScore[k]!;
-      if (score < bestScore || (score === bestScore && k > best)) {
-        bestScore = score;
-        best = k;
-      }
+  heapPos.fill(-1, 0, len);
+  heapSize = 0;
+  for (let k = 0; k < len; k++) {
+    computeNext(k);
+    if (plainNext[k]! >= 0) {
+      heap[heapSize] = k;
+      heapPos[k] = heapSize;
+      heapSize++;
     }
-    if (best === -1) break;
+  }
+  heapBuild(heapSize);
+
+  while (heapSize > 0) {
+    const best = heap[0]!;
+    if (plainNext[best]! < 0) {
+      heapRemoveAt(0);
+      continue;
+    }
+    if (plainAdded + plainStep[best]! > maxAllowedAdded) {
+      if (plainNext[best]! === wordAltIdx[start + best]!) {
+        computeNext(best);
+        heapUpdate(best);
+      } else {
+        plainNext[best] = -1;
+        heapRemoveAt(0);
+      }
+      continue;
+    }
 
     const prevSel = plainSel[best]!;
     const nextSel = plainNext[best]!;
@@ -446,16 +535,28 @@ function allocateSingleAltLine(
 
     if (alternatesUsed !== prevAltsUsed || lastPending !== prevLastPending) {
       for (let a = 0; a < altWordCount; a++) {
-        computeNext(altWordIndices[a]!);
+        const k = altWordIndices[a]!;
+        computeNext(k);
+        heapUpdate(k);
       }
-      if (bestAltIdx < 0) computeNext(best);
+      if (bestAltIdx < 0) {
+        computeNext(best);
+        heapUpdate(best);
+      }
     } else {
       computeNext(best);
+      heapUpdate(best);
     }
 
     if (prevSel < 0 && adjacentPenalty > 0) {
-      if (best > 0 && plainSel[best - 1]! < 0 && plainNext[best - 1]! >= 0) computeNext(best - 1);
-      if (best + 1 < len && plainSel[best + 1]! < 0 && plainNext[best + 1]! >= 0) computeNext(best + 1);
+      if (best > 0 && plainSel[best - 1]! < 0 && plainNext[best - 1]! >= 0) {
+        computeNext(best - 1);
+        heapUpdate(best - 1);
+      }
+      if (best + 1 < len && plainSel[best + 1]! < 0 && plainNext[best + 1]! >= 0) {
+        computeNext(best + 1);
+        heapUpdate(best + 1);
+      }
     }
   }
 
@@ -529,58 +630,27 @@ export interface HangRoom {
   end: number;
 }
 
-/**
- * Phase 2 (pure arithmetic): runs word-internal elastic Knuth-Plass DP over
- * a PreparedParagraph for `targetWidth`. Every non-last line strictly satisfies
- * `stretchedLineWidth + gaps * min(0, extraWordSpacing) <= targetWidth - 0.5`: a line either
- * fits at natural spacing (stretched by kashida, widened only by `text-align: justify`) or
- * is a compressed line whose spaces tighten (to at most `minSpaceRatio`) by a negative
- * `word-spacing`. Hanging punctuation (up to `hangRoom`, unlimited when omitted) does not
- * count toward the width.
- */
-export function layoutParagraph(
-  prepared: PreparedParagraph,
-  targetWidth: number,
-  options?: JustifyOptions,
-  hangRoom?: HangRoom
-): LineLayout[] {
+/** Width-independent prefix data of a prepared paragraph, reused across relayouts. */
+interface ParagraphPrefixData {
+  prefGap: Float64Array;
+  prefW: Float64Array;
+  prefMaxDelta: Float64Array;
+  prefNegPenalty: Float64Array;
+  prefAlternate: Int32Array;
+  wordAltIdx: Int32Array;
+  prefMultiAlt: Int32Array;
+  prefSatDelta: Float64Array;
+  prefSatPenalty: Float64Array;
+  prefSatAdj: Int32Array;
+}
+
+const prefixCache = new WeakMap<PreparedParagraph, ParagraphPrefixData>();
+
+function getPrefixData(prepared: PreparedParagraph): ParagraphPrefixData {
+  const cached = prefixCache.get(prepared);
+  if (cached) return cached;
   const { words, spaceWidth } = prepared;
   const n = words.length;
-  if (n === 0) {
-    return [];
-  }
-
-  const maxGentleSpaceRatio = options?.maxGentleSpaceRatio ?? 1.22;
-  const minSpaceRatio = Math.min(1, Math.max(0, options?.minSpaceRatio ?? DEFAULT_MIN_SPACE_RATIO));
-  /** Most each gap of a compressed line may give up (px). */
-  const shrinkPerGap = spaceWidth * (1 - minSpaceRatio);
-  /** Most each gap gives up nearly free, letting kashida overshoot the measure (px). */
-  const gentlePerGap = Math.min(shrinkPerGap, spaceWidth * GENTLE_GIVE);
-  /** Cost of tightening each space by `give` (a fraction of a space). */
-  const compressCost = (give: number): number =>
-    give <= GENTLE_GIVE
-      ? give * 6
-      : GENTLE_GIVE * 6 + (give - GENTLE_GIVE) * (give - GENTLE_GIVE) * COMPRESS_DEMERIT;
-  const maxAlternatesPerLine = options?.maxAlternatesPerLine ?? 1;
-  const safeGentleSpan = Math.max(0.08, maxGentleSpaceRatio - 1.0);
-  const expansive = options?.stretchStyle === 'expansive';
-  const kashidaGoal = expansive ? EXPANSIVE_KASHIDA_SHARE * targetWidth : 0;
-  const adjacentPenalty = expansive ? EXPANSIVE_ADJACENT_PENALTY : 0;
-  /** Expansive style only: cost of a line using less kashida than the goal (non-increasing). */
-  const shortfallCost = (added: number): number => {
-    if (kashidaGoal <= 0 || added >= kashidaGoal) return 0;
-    const f = (kashidaGoal - added) / kashidaGoal;
-    return f * f * EXPANSIVE_SHORTFALL_DEMERIT;
-  };
-
-  const hanging = options?.hangingPunctuation !== false;
-  const roomStart = hanging ? Math.max(0, hangRoom?.start ?? Infinity) : 0;
-  const roomEnd = hanging ? Math.max(0, hangRoom?.end ?? Infinity) : 0;
-  const hangStartOf = (k: number): number => Math.min(roomStart, words[k]!.hangStart ?? 0);
-  const hangEndOf = (k: number): number => Math.min(roomEnd, words[k]!.hangEnd ?? 0);
-  let maxHangEnd = 0;
-  for (let k = 0; k < n; k++) maxHangEnd = Math.max(maxHangEnd, hangEndOf(k));
-
   // Width of the gaps after words 0..k-1 (a gap after a Latin word can be wider)
   const prefGap = new Float64Array(n + 1);
   for (let k = 0; k < n; k++) prefGap[k + 1] = prefGap[k]! + (words[k]!.spaceAfter ?? spaceWidth);
@@ -634,6 +704,86 @@ export function layoutParagraph(
     prefSatAdj[i + 1] = prefSatAdj[i]! + (i > 0 && prevHasReachable && hasReachable ? 1 : 0);
     prevHasReachable = hasReachable;
   }
+  const data: ParagraphPrefixData = {
+    prefGap,
+    prefW,
+    prefMaxDelta,
+    prefNegPenalty,
+    prefAlternate,
+    wordAltIdx,
+    prefMultiAlt,
+    prefSatDelta,
+    prefSatPenalty,
+    prefSatAdj,
+  };
+  prefixCache.set(prepared, data);
+  return data;
+}
+
+/**
+ * Phase 2 (pure arithmetic): runs word-internal elastic Knuth-Plass DP over
+ * a PreparedParagraph for `targetWidth`. Every non-last line strictly satisfies
+ * `stretchedLineWidth + gaps * min(0, extraWordSpacing) <= targetWidth - 0.5`: a line either
+ * fits at natural spacing (stretched by kashida, widened only by `text-align: justify`) or
+ * is a compressed line whose spaces tighten (to at most `minSpaceRatio`) by a negative
+ * `word-spacing`. Hanging punctuation (up to `hangRoom`, unlimited when omitted) does not
+ * count toward the width.
+ */
+export function layoutParagraph(
+  prepared: PreparedParagraph,
+  targetWidth: number,
+  options?: JustifyOptions,
+  hangRoom?: HangRoom
+): LineLayout[] {
+  const { words, spaceWidth } = prepared;
+  const n = words.length;
+  if (n === 0) {
+    return [];
+  }
+
+  const maxGentleSpaceRatio = options?.maxGentleSpaceRatio ?? 1.22;
+  const minSpaceRatio = Math.min(1, Math.max(0, options?.minSpaceRatio ?? DEFAULT_MIN_SPACE_RATIO));
+  /** Most each gap of a compressed line may give up (px). */
+  const shrinkPerGap = spaceWidth * (1 - minSpaceRatio);
+  /** Most each gap gives up nearly free, letting kashida overshoot the measure (px). */
+  const gentlePerGap = Math.min(shrinkPerGap, spaceWidth * GENTLE_GIVE);
+  /** Cost of tightening each space by `give` (a fraction of a space). */
+  const compressCost = (give: number): number =>
+    give <= GENTLE_GIVE
+      ? give * 6
+      : GENTLE_GIVE * 6 + (give - GENTLE_GIVE) * (give - GENTLE_GIVE) * COMPRESS_DEMERIT;
+  const maxAlternatesPerLine = options?.maxAlternatesPerLine ?? 1;
+  const safeGentleSpan = Math.max(0.08, maxGentleSpaceRatio - 1.0);
+  const expansive = options?.stretchStyle === 'expansive';
+  const kashidaGoal = expansive ? EXPANSIVE_KASHIDA_SHARE * targetWidth : 0;
+  const adjacentPenalty = expansive ? EXPANSIVE_ADJACENT_PENALTY : 0;
+  /** Expansive style only: cost of a line using less kashida than the goal (non-increasing). */
+  const shortfallCost = (added: number): number => {
+    if (kashidaGoal <= 0 || added >= kashidaGoal) return 0;
+    const f = (kashidaGoal - added) / kashidaGoal;
+    return f * f * EXPANSIVE_SHORTFALL_DEMERIT;
+  };
+
+  const hanging = options?.hangingPunctuation !== false;
+  const roomStart = hanging ? Math.max(0, hangRoom?.start ?? Infinity) : 0;
+  const roomEnd = hanging ? Math.max(0, hangRoom?.end ?? Infinity) : 0;
+  const hangStartOf = (k: number): number => Math.min(roomStart, words[k]!.hangStart ?? 0);
+  const hangEndOf = (k: number): number => Math.min(roomEnd, words[k]!.hangEnd ?? 0);
+  let maxHangEnd = 0;
+  for (let k = 0; k < n; k++) maxHangEnd = Math.max(maxHangEnd, hangEndOf(k));
+
+  const {
+    prefGap,
+    prefW,
+    prefMaxDelta,
+    prefNegPenalty,
+    prefAlternate,
+    wordAltIdx,
+    prefMultiAlt,
+    prefSatDelta,
+    prefSatPenalty,
+    prefSatAdj,
+  } = getPrefixData(prepared);
 
   /**
    * Cost of a line's leftover space. Non-decreasing in `residual`, which is what makes

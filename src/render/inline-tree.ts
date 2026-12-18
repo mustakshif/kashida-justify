@@ -303,15 +303,24 @@ export function refreshTokenProfiles(
 ): StyleProfile {
   const rootProfile = extractStyleProfile(hostEl);
   const byAncId = new Map<number, StyleProfile>();
+  const liveAncestors = new Map<string, Element>();
+  const liveAtomics = new Map<string, Element>();
+  for (const node of hostEl.querySelectorAll('[data-kashida-anc-id]')) {
+    const id = node.getAttribute('data-kashida-anc-id');
+    if (id !== null && !liveAncestors.has(id)) liveAncestors.set(id, node);
+  }
+  for (const node of hostEl.querySelectorAll('[data-kashida-atomic-id]')) {
+    const id = node.getAttribute('data-kashida-atomic-id');
+    if (id !== null && !liveAtomics.has(id)) liveAtomics.set(id, node);
+  }
 
   function profileFor(ancestors: InlineAncestor[]): StyleProfile {
     if (ancestors.length === 0) return rootProfile;
     const deepest = ancestors[ancestors.length - 1]!;
+    const key = String(deepest.instanceId);
     let cached = byAncId.get(deepest.instanceId);
     if (!cached) {
-      const liveEl = hostEl.querySelector<HTMLElement>(
-        `[data-kashida-anc-id="${deepest.instanceId}"]`
-      );
+      const liveEl = liveAncestors.get(key) as HTMLElement | undefined;
       // Rendered lines carry their own word-spacing, which every element inside inherits:
       // read with the host's instead, or a gap probe in `<b>` takes in the line's compression
       // and each line's words get a style of their own
@@ -325,9 +334,7 @@ export function refreshTokenProfiles(
     for (const f of token.fragments) {
       f.profile = profileFor(f.ancestors);
       if (f.atomic) {
-        const live = hostEl.querySelector(
-          `[data-kashida-atomic-id="${f.atomic.atomicId}"]`
-        );
+        const live = liveAtomics.get(String(f.atomic.atomicId));
         if (live) f.atomic.width = measureAtomicWidth(live);
       }
     }

@@ -31,7 +31,7 @@ import {
   unobserveResize,
   type LayoutJob,
 } from './scheduler';
-import { earlyBreakLines, hangBox, sameRendering } from './lines';
+import { earlyBreakLines, hangBox, sameRendering, type HangBox } from './lines';
 import { createSingleDomRenderer } from './single-dom';
 
 let sharedMeasurer: TextMeasurer | null = null;
@@ -163,9 +163,18 @@ interface Renderer {
     targetWidth: number,
     tokens: TokenMetadata[],
     hostWordSpacing: number,
-    deferInteractive?: boolean
+    deferInteractive: boolean,
+    earlyBreaks: boolean[],
+    box: HangBox
   ): void;
-  repad(lines: LineLayout[], spaceWidth: number, targetWidth: number, hostWordSpacing: number): void;
+  repad(
+    lines: LineLayout[],
+    spaceWidth: number,
+    targetWidth: number,
+    hostWordSpacing: number,
+    earlyBreaks: boolean[],
+    box: HangBox
+  ): void;
   destroy(): void;
 }
 
@@ -273,10 +282,8 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
   function measure(knownWidth: number | null): void {
     if (destroyed) return;
     targetWidth = knownWidth ?? getContentBoxWidth(el);
-    hostWordSpacing =
-      knownWidth !== null && !needsPrepare && currentRootProfile
-        ? parseFloat(currentRootProfile.wordSpacing) || 0
-        : parseFloat(getCachedComputedStyle(el).wordSpacing) || 0;
+    // Read live: a media query can change the host's word-spacing at a width alone
+    hostWordSpacing = parseFloat(getCachedComputedStyle(el).wordSpacing) || 0;
     hangRoom = options?.hangingPunctuation === false ? { start: 0, end: 0 } : readHangRoom(el);
   }
 
@@ -296,7 +303,8 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
     const lines = layoutParagraph(prepared, targetWidth, options, hangRoom);
     const resizeOnly = hadRenderer && pendingResize && !pendingFull;
     pendingResize = pendingFull = false;
-    const earlyBreaks = earlyBreakLines(lines, prepared.spaceWidth, targetWidth, hangBox(lines));
+    const box = hangBox(lines);
+    const earlyBreaks = earlyBreakLines(lines, prepared.spaceWidth, targetWidth, box);
     if (
       resizeOnly &&
       renderedFrom !== null &&
@@ -307,7 +315,7 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
     ) {
       // Same words, stretch choices and hangs on every line: the browser's own justification
       // absorbs the new width, and only the early-break lines' padding depends on it
-      renderer.repad(lines, prepared.spaceWidth, targetWidth, hostWordSpacing);
+      renderer.repad(lines, prepared.spaceWidth, targetWidth, hostWordSpacing, earlyBreaks, box);
     } else {
       renderer.render(
         lines,
@@ -315,7 +323,9 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
         targetWidth,
         tokens,
         hostWordSpacing,
-        resizeOnly
+        resizeOnly,
+        earlyBreaks,
+        box
       );
       renderedFrom = { prepared, hostWordSpacing, earlyBreaks };
     }
