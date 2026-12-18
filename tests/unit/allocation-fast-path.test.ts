@@ -95,8 +95,9 @@ describe('single-alternate-line allocation fast path', () => {
       const slack = rand() * 120;
       const quota = (c % 2) + 1;
       const adjacent = c % 3 === 0 ? 0 : rand() * 6;
-      const fast = allocateSingleAltLineOptions(words, slack, quota, adjacent);
-      const general = allocateLineOptions(words, slack, quota, adjacent);
+      const forbidLast = c % 2 === 1;
+      const fast = allocateSingleAltLineOptions(words, slack, quota, adjacent, forbidLast);
+      const general = allocateLineOptions(words, slack, quota, adjacent, forbidLast);
       expect(fast.addedWidth).toBe(general.addedWidth);
       expect(fast.optionPenaltySum).toBe(general.optionPenaltySum);
       expect(fast.selectedOptions).toEqual(general.selectedOptions);

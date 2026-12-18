@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allocateLineOptions } from '../../src/layout/knuth-plass';
+import { allocateLineOptions, layoutParagraph } from '../../src/layout/knuth-plass';
 import type { StyleProfile, TextMeasurer } from '../../src/measure/measurer';
 import {
   normalizeAlternateFeatures,
@@ -78,6 +78,93 @@ describe('feature alternate allocation', () => {
       expect(alternateWords(selectedOptions).length).toBeLessThanOrEqual(quota);
       expect(addedWidth).toBeLessThanOrEqual(40 - 0.5);
     }
+  });
+
+  it('skips the last word and prefers interior words near the middle when forbidLastAlternate is set', () => {
+    const words = [
+      word('w0', [alternate(8, 1.8)]),
+      word('w1', [alternate(8, 1.8)]),
+      word('w2', [alternate(8, 1.8)]),
+      word('w3', [alternate(8, 1.8)]),
+      word('w4', [alternate(8, 1.8)]),
+    ];
+    // Interior words are 0..3; midpoint is 1.5, so w1 and w2 are closest to middle, and tie-break picks w2
+    const { selectedOptions } = allocateLineOptions(words, 10, 1, 0, true);
+    expect(alternateWords(selectedOptions)).toEqual([2]);
+    expect(selectedOptions[4]?.quotaGroup).not.toBe('alternate');
+  });
+});
+
+describe('line-end alternate staggering across consecutive lines', () => {
+  it('never places alternates at the end of two consecutive justified lines when alternatives exist', () => {
+    const words: PreparedWord[] = Array.from({ length: 28 }, (_, i) =>
+      word(`w${i}`, [
+        tatweel(4, 1.0),
+        tatweel(8, 3.0),
+        tatweel(12, 6.0),
+        alternate(10, 1.8),
+      ])
+    );
+    const prepared = { words, spaceWidth: 5, styleSignature: 'stagger' };
+
+    for (const stretchStyle of ['compact', 'expansive'] as const) {
+      const lines = layoutParagraph(prepared, 230, {
+        stretchStyle,
+        maxAlternatesPerLine: 1,
+      });
+      const justified = lines.filter((l) => !l.isLastLine);
+      expect(justified.length).toBeGreaterThanOrEqual(4);
+
+      const usedEndAlt = justified.map(
+        (l) => l.selectedOptions[l.selectedOptions.length - 1]?.quotaGroup === 'alternate'
+      );
+      const anyAltUsed = justified.some((l) =>
+        l.selectedOptions.some((o) => o?.quotaGroup === 'alternate')
+      );
+      expect(anyAltUsed).toBe(true);
+
+      for (let m = 1; m < usedEndAlt.length; m++) {
+        expect(usedEndAlt[m - 1] && usedEndAlt[m]).toBe(false);
+      }
+      for (const l of justified) {
+        const gaps = Math.max(0, l.words.length - 1);
+        expect(l.stretchedLineWidth + gaps * Math.min(0, l.extraWordSpacing)).toBeLessThanOrEqual(
+          230 - 0.5 + 1e-6
+        );
+      }
+    }
+  });
+
+  it('still prefers the line-end alternate on a single justified line', () => {
+    const words: PreparedWord[] = Array.from({ length: 7 }, (_, i) =>
+      word(`w${i}`, [tatweel(4, 1.0), alternate(10, 1.8)])
+    );
+    const prepared = { words, spaceWidth: 5, styleSignature: 'single-line' };
+    const lines = layoutParagraph(prepared, 240, {
+      stretchStyle: 'compact',
+      maxAlternatesPerLine: 1,
+    });
+    expect(lines.length).toBe(2);
+    const first = lines[0]!;
+    expect(first.selectedOptions[first.selectedOptions.length - 1]?.quotaGroup).toBe('alternate');
+  });
+
+  it('falls back to consecutive line-end alternates when refusing them would leave severe slack', () => {
+    // Only every 4th word has an alternate (and no tatweels at all), landing at each line end
+    const words: PreparedWord[] = Array.from({ length: 14 }, (_, i) =>
+      word(`w${i}`, i % 4 === 3 ? [alternate(28, 1.8)] : [])
+    );
+    const prepared = { words, spaceWidth: 5, styleSignature: 'degenerate' };
+    const lines = layoutParagraph(prepared, 205, {
+      stretchStyle: 'compact',
+      maxAlternatesPerLine: 1,
+    });
+    const justified = lines.filter((l) => !l.isLastLine);
+    expect(justified.length).toBeGreaterThanOrEqual(2);
+    const endAltCount = justified.filter(
+      (l) => l.selectedOptions[l.selectedOptions.length - 1]?.quotaGroup === 'alternate'
+    ).length;
+    expect(endAltCount).toBeGreaterThanOrEqual(2);
   });
 });
 

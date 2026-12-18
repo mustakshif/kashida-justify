@@ -50,6 +50,16 @@ const NEAR_FREE_SPACE_RATIO = 1.03;
  * so the browser's `text-align: justify` only ever widens it by a fraction of a pixel.
  */
 const COMPRESS_MARGIN = 0.6;
+/**
+ * Demerit for two consecutive justified lines both using an alternate on their last word
+ * (left edge of the RTL line), which stacks swashes vertically down the margin.
+ */
+const CONSECUTIVE_END_ALT_DEMERIT = 16;
+/**
+ * Tiny cost when a line suppresses its own line-end alternate, so non-consecutive lines
+ * still prefer the line end while consecutive lines stagger into the interior.
+ */
+const STAGGER_ALT_COST = 0.1;
 
 const isAlternate = (o: StretchOption | null | undefined): boolean =>
   o?.quotaGroup === 'alternate';
@@ -73,7 +83,8 @@ export function allocateLineOptions(
   lineWords: PreparedWord[],
   slack: number,
   maxAlternatesPerLine = 1,
-  adjacentPenalty = 0
+  adjacentPenalty = 0,
+  forbidLastAlternate = false
 ): LineAllocationResult {
   const len = lineWords.length;
   const selectedOptions = new Array<StretchOption | null>(len).fill(null);
@@ -94,7 +105,7 @@ export function allocateLineOptions(
       break;
     }
   }
-  const lastHasAlternate = hasAlternate !== null && hasAlternate[last]!;
+  const lastHasAlternate = !forbidLastAlternate && hasAlternate !== null && hasAlternate[last]!;
   let alternatesUsed = 0;
 
   while (true) {
@@ -136,6 +147,7 @@ export function allocateLineOptions(
         if (addedWidth + stepDelta > maxAllowedAdded) break; // options sorted by width
         if (isAlternate(next)) {
           if (!isAlternate(cur)) {
+            if (forbidLastAlternate && i === last) continue;
             if (alternatesUsed >= maxAlternatesPerLine) continue;
             if (i !== last && lastPending) continue;
           }
@@ -149,7 +161,11 @@ export function allocateLineOptions(
           stepPenalty += adjacentPenalty * stretchedNeighbours(selectedOptions, i);
         }
         const score =
-          isAlternate(next) && i === last ? stepPenalty * 0.5 : stepPenalty;
+          isAlternate(next) && i === last
+            ? stepPenalty * 0.5
+            : isAlternate(next) && forbidLastAlternate && len > 2
+              ? stepPenalty + (0.05 * Math.abs(i - (len - 2) * 0.5)) / len
+              : stepPenalty;
 
         // Ties: later word (left end of the RTL line) wins; same word keeps the smaller step
         if (score < bestScore || (score === bestScore && i > bestWord)) {
@@ -406,7 +422,8 @@ function allocateSingleAltLine(
   end: number,
   slack: number,
   maxAlternatesPerLine = 1,
-  adjacentPenalty = 0
+  adjacentPenalty = 0,
+  forbidLastAlternate = false
 ): void {
   const len = end - start;
   ensureScratch(len);
@@ -416,11 +433,11 @@ function allocateSingleAltLine(
   if (slack <= 0.5 || len === 0) return;
   const maxAllowedAdded = slack - 0.5;
   const last = len - 1;
-  const lastAlt = wordAltIdx[start + last]!;
+  const lastAlt = forbidLastAlternate ? -1 : wordAltIdx[start + last]!;
 
   let altWordCount = 0;
   for (let k = 0; k < len; k++) {
-    if (wordAltIdx[start + k]! >= 0) {
+    if (wordAltIdx[start + k]! >= 0 && !(forbidLastAlternate && k === last)) {
       altWordIndices[altWordCount++] = k;
     }
   }
@@ -443,7 +460,8 @@ function allocateSingleAltLine(
     const cur = plainSel[k]!;
     const curDelta = cur >= 0 ? options[cur]!.deltaWidth : 0;
     const curPenalty = cur >= 0 ? options[cur]!.penalty : 0;
-    const altIdx = wordAltIdx[start + k]!;
+    const rawAltIdx = wordAltIdx[start + k]!;
+    const altIdx = forbidLastAlternate && k === last ? -1 : rawAltIdx;
     const isCurAlt = cur >= 0 && cur === altIdx;
     const idleAdj =
       cur < 0 && adjacentPenalty > 0
@@ -464,7 +482,8 @@ function allocateSingleAltLine(
       if (stepDelta <= 0) continue;
       if (plainAdded + stepDelta > maxAllowedAdded) break;
 
-      if (j === altIdx) {
+      if (j === rawAltIdx) {
+        if (forbidLastAlternate && k === last) continue;
         if (!isCurAlt) {
           if (alternatesUsed >= maxAlternatesPerLine) continue;
           if (k !== last && lastPending) continue;
@@ -475,7 +494,12 @@ function allocateSingleAltLine(
       }
 
       const stepPenalty = next.penalty - curPenalty + idleAdj;
-      const score = j === altIdx && k === last ? stepPenalty * 0.5 : stepPenalty;
+      const score =
+        j === altIdx && k === last
+          ? stepPenalty * 0.5
+          : j === altIdx && forbidLastAlternate && len > 2
+            ? stepPenalty + (0.05 * Math.abs(k - (len - 2) * 0.5)) / len
+            : stepPenalty;
       if (score < bestJScore) {
         bestJScore = score;
         bestJ = j;
@@ -576,7 +600,8 @@ export function allocateSingleAltLineOptions(
   lineWords: PreparedWord[],
   slack: number,
   maxAlternatesPerLine = 1,
-  adjacentPenalty = 0
+  adjacentPenalty = 0,
+  forbidLastAlternate = false
 ): LineAllocationResult {
   const wordAltIdx = new Int32Array(lineWords.length);
   for (let i = 0; i < lineWords.length; i++) {
@@ -596,7 +621,8 @@ export function allocateSingleAltLineOptions(
     lineWords.length,
     slack,
     maxAlternatesPerLine,
-    adjacentPenalty
+    adjacentPenalty,
+    forbidLastAlternate
   );
   const selectedOptions: Array<StretchOption | null> = [];
   for (let k = 0; k < lineWords.length; k++) {
@@ -820,10 +846,13 @@ export function layoutParagraph(
 
   // Fitness classes (as in TeX): how much a line has to stretch, from its slack before
   // stretching. Neighbouring lines more than one class apart read as loose next to tight,
-  // so the DP state is (break, class of the line ending there). State FREE starts the
-  // paragraph and follows a forced break: no neighbour to match.
-  const FREE = FITNESS_CLASSES;
-  const S = FITNESS_CLASSES + 1;
+  // so the DP state is (break, class of the line ending there, whether its last word used
+  // an alternate when alternates are active). State FREE starts the paragraph and follows
+  // a forced break: no neighbour to match.
+  const trackEndAlt = prefAlternate[n]! > 0 && maxAlternatesPerLine > 0;
+  const ALT_STATES = trackEndAlt ? 2 : 1;
+  const FREE = FITNESS_CLASSES * ALT_STATES;
+  const S = FREE + 1;
   const fitnessOf = (slack: number): number => {
     const f = slack / targetWidth;
     let c = 0;
@@ -844,19 +873,23 @@ export function layoutParagraph(
     isLastLine: boolean;
     hangStart: number;
     hangEnd: number;
+    forbidLastAlternate?: boolean;
   } | null>((n + 1) * S).fill(null);
 
   dp[FREE] = 0;
-  // Best way to reach break i for a line of class c: [cost, predecessor state]
-  const reachCost = new Float64Array(S);
-  const reachState = new Int32Array(S);
+  // Best way to reach break i for a line of fitness class c, split by whether predecessor used a line-end alternate
+  const reachCost0 = new Float64Array(FITNESS_CLASSES);
+  const reachState0 = new Int32Array(FITNESS_CLASSES);
+  const reachCost1 = new Float64Array(FITNESS_CLASSES);
+  const reachState1 = new Int32Array(FITNESS_CLASSES);
+  const reachCostAny = new Float64Array(FITNESS_CLASSES);
+  const reachStateAny = new Int32Array(FITNESS_CLASSES);
 
   for (let i = 0; i < n; i++) {
     let anyState = false;
     let freeCost = Infinity;
     let freeState = -1;
     for (let c = 0; c < S; c++) {
-      reachCost[c] = Infinity;
       const v = dp[i * S + c]!;
       if (v < freeCost) {
         freeCost = v;
@@ -867,14 +900,30 @@ export function layoutParagraph(
     if (!anyState) continue;
     const hangStart = hangStartOf(i);
     for (let c = 0; c < FITNESS_CLASSES; c++) {
+      reachCost0[c] = Infinity;
+      reachCost1[c] = Infinity;
+      reachCostAny[c] = Infinity;
       for (let pc = 0; pc < S; pc++) {
         const v = dp[i * S + pc]!;
         if (v === Infinity) continue;
-        const jump = pc === FREE ? 0 : Math.abs(c - pc) - 1;
+        const prevFit = pc === FREE ? FREE : pc < FITNESS_CLASSES ? pc : pc - FITNESS_CLASSES;
+        const jump = prevFit === FREE ? 0 : Math.abs(c - prevFit) - 1;
         const cost = v + (jump > 0 ? jump * ADJACENT_FITNESS_DEMERIT : 0);
-        if (cost < reachCost[c]!) {
-          reachCost[c] = cost;
-          reachState[c] = pc;
+        const prevEndAlt = pc !== FREE && pc >= FITNESS_CLASSES;
+        if (prevEndAlt) {
+          if (cost < reachCost1[c]!) {
+            reachCost1[c] = cost;
+            reachState1[c] = pc;
+          }
+        } else {
+          if (cost < reachCost0[c]!) {
+            reachCost0[c] = cost;
+            reachState0[c] = pc;
+          }
+        }
+        if (cost < reachCostAny[c]!) {
+          reachCostAny[c] = cost;
+          reachStateAny[c] = pc;
         }
       }
     }
@@ -936,20 +985,23 @@ export function layoutParagraph(
 
       const slack = targetWidth - baseLineW;
       const fitness = fitnessOf(slack);
-      const baseDp = reachCost[fitness]!;
-      if (baseDp === Infinity) continue;
-      const at = j * S + fitness;
+      const base0 = reachCost0[fitness]!;
+      const base1 = reachCost1[fitness]!;
+      const baseAny = reachCostAny[fitness]!;
+      if (baseAny === Infinity) continue;
+      const at0 = j * S + fitness;
+      const at1 = trackEndAlt ? j * S + FITNESS_CLASSES + fitness : -1;
 
       if (compressed) {
         // No kashida on a line that is already too long: its spaces give up the overflow
         const extraWordSpacing = -overflow / gaps;
         const spaceRatio = spaceWidth > 0 ? (spaceWidth + extraWordSpacing) / spaceWidth : 1;
-        const totalCost = baseDp + 8 + compressCost(1 - spaceRatio) + shortfallCost(0);
-        if (totalCost < dp[at]!) {
-          dp[at] = totalCost;
-          prevBreak[at] = i;
-          prevState[at] = reachState[fitness]!;
-          lineMeta[at] = {
+        const totalCost = baseAny + 8 + compressCost(1 - spaceRatio) + shortfallCost(0);
+        if (totalCost < dp[at0]!) {
+          dp[at0] = totalCost;
+          prevBreak[at0] = i;
+          prevState[at0] = reachStateAny[fitness]!;
+          lineMeta[at0] = {
             selectedOptions: new Array<StretchOption | null>(wordCount).fill(null),
             slack,
             stretchedLineWidth: baseLineW,
@@ -974,18 +1026,47 @@ export function layoutParagraph(
       // zero costs at least nothing, so the bound clamps it there.)
       const maxAdded =
         budget <= 0.5 ? 0 : Math.min(budget - 0.5, prefMaxDelta[j]! - prefMaxDelta[i]!);
-      const lowerBound =
-        baseDp +
+      const lineLowerBound =
         8 +
         residualBadness(Math.max(0, slack - maxAdded), gaps) +
         shortfallCost(maxAdded) +
         (prefNegPenalty[j]! - prefNegPenalty[i]!) * 0.35;
-      if (lowerBound >= dp[at]!) continue;
+      const lastCanAlt = trackEndAlt && wordAltIdx[j - 1]! !== -1;
+      if (!lastCanAlt) {
+        if (baseAny + lineLowerBound >= dp[at0]!) continue;
+      } else if (
+        baseAny + lineLowerBound >= dp[at0]! &&
+        base0 + lineLowerBound >= dp[at1]! &&
+        base1 + CONSECUTIVE_END_ALT_DEMERIT + lineLowerBound >= dp[at1]!
+      ) {
+        continue;
+      }
+
+      const scoreLine = (addedW: number, optPenaltySum: number) => {
+        const stretchedLineWidth = baseLineW + addedW;
+        // Past the soft-wrap margin, the spaces take up the overshoot
+        const overshoot = stretchedLineWidth > targetWidth - 0.5;
+        const residual = overshoot
+          ? targetWidth - COMPRESS_MARGIN - stretchedLineWidth
+          : Math.max(0, targetWidth - stretchedLineWidth);
+        const extraWordSpacing = gaps > 0 ? residual / gaps : 0;
+        const spaceRatio =
+          gaps > 0 && spaceWidth > 0
+            ? (spaceWidth + extraWordSpacing) / spaceWidth
+            : 1;
+        let badness = overshoot ? compressCost(1 - spaceRatio) : residualBadness(residual, gaps);
+        // Weight Kashida usage gently so stretching via Kashida is strongly preferred over wide spaces
+        badness += optPenaltySum * 0.35;
+        badness += shortfallCost(addedW);
+        return { stretchedLineWidth, extraWordSpacing, spaceRatio, lineCost: badness + 8 };
+      };
 
       let selectedOptions: Array<StretchOption | null> | null = null;
       let addedWidth: number;
       let optionPenaltySum: number;
+      let usedLastAlt = false;
       const altCount = prefAlternate[j]! - prefAlternate[i]!;
+      const multiAlt = altCount > 0 && prefMultiAlt[j]! - prefMultiAlt[i]! > 0;
       if (altCount === 0) {
         const sumSatDelta = prefSatDelta[j]! - prefSatDelta[i]!;
         if (budget > 0.5 && sumSatDelta <= budget - 0.5 - 1e-9) {
@@ -998,7 +1079,7 @@ export function layoutParagraph(
           addedWidth = plainAdded;
           optionPenaltySum = plainPenalty;
         }
-      } else if (prefMultiAlt[j]! - prefMultiAlt[i]! === 0) {
+      } else if (!multiAlt) {
         allocateSingleAltLine(
           words,
           wordAltIdx,
@@ -1006,55 +1087,112 @@ export function layoutParagraph(
           j,
           budget,
           maxAlternatesPerLine,
-          adjacentPenalty
+          adjacentPenalty,
+          false
         );
         addedWidth = plainAdded;
         optionPenaltySum = plainPenalty;
+        usedLastAlt = lastCanAlt && plainSel[wordCount - 1]! === wordAltIdx[j - 1]!;
       } else {
         const allocation = allocateLineOptions(
           words.slice(i, j),
           budget,
           maxAlternatesPerLine,
-          adjacentPenalty
+          adjacentPenalty,
+          false
         );
         selectedOptions = allocation.selectedOptions;
         addedWidth = allocation.addedWidth;
         optionPenaltySum = allocation.optionPenaltySum;
+        usedLastAlt = lastCanAlt && isAlternate(selectedOptions[wordCount - 1]);
       }
 
-      const stretchedLineWidth = baseLineW + addedWidth;
-      // Past the soft-wrap margin, the spaces take up the overshoot
-      const overshoot = stretchedLineWidth > targetWidth - 0.5;
-      const residual = overshoot
-        ? targetWidth - COMPRESS_MARGIN - stretchedLineWidth
-        : Math.max(0, targetWidth - stretchedLineWidth);
-      const extraWordSpacing = gaps > 0 ? residual / gaps : 0;
-      const spaceRatio =
-        gaps > 0 && spaceWidth > 0
-          ? (spaceWidth + extraWordSpacing) / spaceWidth
-          : 1;
+      const res = scoreLine(addedWidth, optionPenaltySum);
+      if (!usedLastAlt) {
+        const totalCost = baseAny + res.lineCost;
+        if (totalCost < dp[at0]!) {
+          dp[at0] = totalCost;
+          prevBreak[at0] = i;
+          prevState[at0] = reachStateAny[fitness]!;
+          lineMeta[at0] = {
+            selectedOptions,
+            slack: budget,
+            stretchedLineWidth: res.stretchedLineWidth,
+            extraWordSpacing: res.extraWordSpacing,
+            spaceRatio: res.spaceRatio,
+            isLastLine: false,
+            hangStart,
+            hangEnd,
+          };
+        }
+      } else {
+        const cost0 = base0 + res.lineCost;
+        const cost1 = base1 + CONSECUTIVE_END_ALT_DEMERIT + res.lineCost;
+        const totalCost1 = cost0 <= cost1 ? cost0 : cost1;
+        if (totalCost1 < dp[at1]!) {
+          dp[at1] = totalCost1;
+          prevBreak[at1] = i;
+          prevState[at1] = cost0 <= cost1 ? reachState0[fitness]! : reachState1[fitness]!;
+          lineMeta[at1] = {
+            selectedOptions,
+            slack: budget,
+            stretchedLineWidth: res.stretchedLineWidth,
+            extraWordSpacing: res.extraWordSpacing,
+            spaceRatio: res.spaceRatio,
+            isLastLine: false,
+            hangStart,
+            hangEnd,
+          };
+        }
 
-      let badness = overshoot ? compressCost(1 - spaceRatio) : residualBadness(residual, gaps);
-
-      // Weight Kashida usage gently so stretching via Kashida is strongly preferred over wide spaces
-      badness += optionPenaltySum * 0.35;
-      badness += shortfallCost(addedWidth);
-
-      const totalCost = baseDp + badness + 8;
-      if (totalCost < dp[at]!) {
-        dp[at] = totalCost;
-        prevBreak[at] = i;
-        prevState[at] = reachState[fitness]!;
-        lineMeta[at] = {
-          selectedOptions,
-          slack: budget,
-          stretchedLineWidth,
-          extraWordSpacing,
-          spaceRatio,
-          isLastLine: false,
-          hangStart,
-          hangEnd,
-        };
+        if (baseAny + STAGGER_ALT_COST + lineLowerBound < dp[at0]!) {
+          let altSelected: Array<StretchOption | null> | null = null;
+          let altAdded: number;
+          let altPenalty: number;
+          if (!multiAlt) {
+            allocateSingleAltLine(
+              words,
+              wordAltIdx,
+              i,
+              j,
+              budget,
+              maxAlternatesPerLine,
+              adjacentPenalty,
+              true
+            );
+            altAdded = plainAdded;
+            altPenalty = plainPenalty;
+          } else {
+            const allocation = allocateLineOptions(
+              words.slice(i, j),
+              budget,
+              maxAlternatesPerLine,
+              adjacentPenalty,
+              true
+            );
+            altSelected = allocation.selectedOptions;
+            altAdded = allocation.addedWidth;
+            altPenalty = allocation.optionPenaltySum;
+          }
+          const resAlt = scoreLine(altAdded, altPenalty);
+          const staggerTotal = baseAny + resAlt.lineCost + STAGGER_ALT_COST;
+          if (staggerTotal < dp[at0]!) {
+            dp[at0] = staggerTotal;
+            prevBreak[at0] = i;
+            prevState[at0] = reachStateAny[fitness]!;
+            lineMeta[at0] = {
+              selectedOptions: altSelected,
+              slack: budget,
+              stretchedLineWidth: resAlt.stretchedLineWidth,
+              extraWordSpacing: resAlt.extraWordSpacing,
+              spaceRatio: resAlt.spaceRatio,
+              isLastLine: false,
+              hangStart,
+              hangEnd,
+              forbidLastAlternate: true,
+            };
+          }
+        }
       }
     }
   }
@@ -1078,7 +1216,8 @@ export function layoutParagraph(
           curr,
           meta.slack,
           maxAlternatesPerLine,
-          adjacentPenalty
+          adjacentPenalty,
+          meta.forbidLastAlternate ?? false
         );
       }
       selectedOptions = [];
