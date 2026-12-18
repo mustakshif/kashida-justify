@@ -180,8 +180,8 @@ function options(): JustifyOptions {
     alternateFeatures: state.pairing.alternates,
     maxAlternatesPerLine: state.pairing.alternates ? 1 : undefined,
     ...(state.pairing.tatweel === false ? { maxKashidaWidth: 0, maxTatweelsPerWord: 0 } : {}),
-    // Width changes go through the library's own ResizeObserver; this marks when its frame's
-    // work ends, so the page can time it (below)
+    // Width changes go through the library's own resize handling; this marks when its
+    // relayout ends, so the page can time it (below)
     onLayout: () => {
       lastCommit = performance.now();
     },
@@ -248,21 +248,32 @@ function timed(run: () => void): void {
 // When the last paragraph was committed (set from onLayout)
 let lastCommit = 0;
 let lastWidth = 0;
-// Created before the library's shared ResizeObserver (the first justify() waits for fonts),
-// so on a width change this one runs first, and the frame it requests runs just before the
-// library's relayout of every paragraph in that next frame.
+// While a width keeps changing, the library relays out from a frame callback before the
+// frame's layout. To time that alone, `frameMark` is set from a frame callback of our own that
+// runs just before it: started from this observer (created before the library's, so it runs
+// first and its callback is queued first) and kept going while the width moves.
+let frameMark = 0;
+let markFrameId = 0;
+let markIdleFrames = 0;
+function markFrame(): void {
+  frameMark = performance.now();
+  markFrameId = ++markIdleFrames < 20 ? requestAnimationFrame(markFrame) : 0;
+}
 new ResizeObserver(() => {
   const w = firstAr.getBoundingClientRect().width;
   // Our own relayouts change the height; only a new width counts
   if (Math.abs(w - lastWidth) < 0.5) return;
   lastWidth = w;
   if (!controllers.length) return showFigures(0);
-  requestAnimationFrame(() => {
-    const start = performance.now();
-    // A task after this frame: the library's frame callback has run by then
-    setTimeout(() => {
-      if (lastCommit > start) showFigures(lastCommit - start);
-    });
+  markIdleFrames = 0;
+  if (!markFrameId) markFrameId = requestAnimationFrame(markFrame);
+  // This frame's start: a mark from an earlier frame means the library has not laid out this
+  // width yet (the first change of a resize), and it goes untimed
+  const frameStart = (document.timeline.currentTime as number | null) ?? 0;
+  const mark = frameMark;
+  if (mark < frameStart) return;
+  setTimeout(() => {
+    if (lastCommit > mark) showFigures(lastCommit - mark);
   });
 }).observe(firstAr);
 
@@ -859,7 +870,7 @@ function snippet(): string {
       noTatweel ? 'data-kashida-max-width="0"' : '',
     ].filter(Boolean);
     return [
-      '<script src="https://cdn.jsdelivr.net/npm/kashida-justify@0.2.5/dist/auto.global.js" defer></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/kashida-justify@0.2.6/dist/auto.global.js" defer></script>',
       '',
       `<p ${attrs.join(' ')}>…</p>`,
     ].join('\n');

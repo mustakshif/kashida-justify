@@ -363,7 +363,7 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
       }
       if (Math.abs(width - lastWidth) <= 0.5) return;
       requestLayout(width, true);
-    });
+    }, () => getContentBoxWidth(el));
 
   function rootFontChanged(): boolean {
     if (!currentRootProfile) return false;

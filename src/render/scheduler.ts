@@ -42,6 +42,15 @@ function flushScheduled(): void {
   runLayoutBatch(batch);
 }
 
+/** Runs every queued job now instead of in the next frame. */
+function flushNow(): void {
+  if (frameId) {
+    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frameId);
+    else clearTimeout(frameId);
+  }
+  flushScheduled();
+}
+
 /** Runs the three phases over `batch` synchronously. */
 export function runLayoutBatch(batch: Array<[LayoutJob, number | null]>): void {
   for (const [job] of batch) job.prepare();
@@ -54,7 +63,8 @@ export function runLayoutBatch(batch: Array<[LayoutJob, number | null]>): void {
 type ResizeHandler = (contentWidth: number) => void;
 type IntersectHandler = (isNear: boolean) => void;
 
-const resizeHandlers = new WeakMap<Element, ResizeHandler>();
+const resizeHandlers = new Map<Element, ResizeHandler>();
+const widthReaders = new WeakMap<Element, () => number>();
 const intersectHandlers = new WeakMap<Element, IntersectHandler>();
 let sharedResizeObserver: ResizeObserver | null = null;
 let sharedIntersectionObserver: IntersectionObserver | null = null;
@@ -62,17 +72,71 @@ let sharedIntersectionObserver: IntersectionObserver | null = null;
 /** Paragraphs within one viewport height above or below the viewport count as near. */
 export const LAZY_ROOT_MARGIN = '100% 0px';
 
-export function observeResize(el: Element, handler: ResizeHandler): boolean {
+/*
+ * A ResizeObserver reports a new width after the frame's layout, so a relayout it starts
+ * lands a frame late: for that frame the old lines paint rewrapped by the browser at the new
+ * width, a flicker on every frame of a drag or window resize. Laying out inside its callback
+ * instead changes heights that other observers may already have been told about (a
+ * "ResizeObserver loop" error on many pages). So once a width changes, the widths are read
+ * at the start of every frame, before the page lays out and paints, until they hold still:
+ * only the first frame of a resize the observer alone saw paints late, and a window resize
+ * (its event fires just before the frame callbacks) not even that one.
+ */
+const WATCH_IDLE_FRAMES = 12;
+const lastWidths = new WeakMap<Element, number>();
+let watchFramesLeft = 0;
+let watchFrameId = 0;
+
+function startWatching(): void {
+  watchFramesLeft = WATCH_IDLE_FRAMES;
+  if (!watchFrameId && typeof requestAnimationFrame === 'function') {
+    watchFrameId = requestAnimationFrame(pollWidths);
+    // The poll flushes whatever is queued; a frame of its own for the batch would lay out at
+    // the width the observer saw, and the poll again at the newer one in the same frame
+    if (frameId) {
+      cancelAnimationFrame(frameId);
+      frameId = 0;
+    }
+  }
+}
+
+function pollWidths(): void {
+  watchFrameId = 0;
+  // Reads first, all of them, then the handlers, which only queue layout jobs
+  const read = Array.from(resizeHandlers.keys(), (el) => [el, widthReaders.get(el)?.() ?? 0] as const);
+  let changed = false;
+  for (const [el, width] of read) {
+    const last = lastWidths.get(el);
+    if (last !== undefined && Math.abs(width - last) <= 0.5) continue;
+    lastWidths.set(el, width);
+    if (last === undefined) continue;
+    changed = true;
+    resizeHandlers.get(el)?.(width);
+  }
+  if (pending.size) flushNow();
+  watchFramesLeft = changed ? WATCH_IDLE_FRAMES : watchFramesLeft - 1;
+  if (watchFramesLeft > 0) watchFrameId = requestAnimationFrame(pollWidths);
+}
+
+export function observeResize(el: Element, handler: ResizeHandler, readWidth: () => number): boolean {
   if (typeof ResizeObserver === 'undefined') return false;
   if (!sharedResizeObserver) {
     sharedResizeObserver = new ResizeObserver((entries) => {
+      let widthChanged = false;
       for (const entry of entries) {
         // contentRect is the untransformed content box without scrollbars
-        resizeHandlers.get(entry.target)?.(entry.contentRect.width);
+        const width = entry.contentRect.width;
+        const last = lastWidths.get(entry.target);
+        if (last !== undefined && Math.abs(width - last) > 0.5) widthChanged = true;
+        lastWidths.set(entry.target, width);
+        resizeHandlers.get(entry.target)?.(width);
       }
+      if (widthChanged) startWatching();
     });
+    if (typeof window !== 'undefined') window.addEventListener('resize', startWatching);
   }
   resizeHandlers.set(el, handler);
+  widthReaders.set(el, readWidth);
   sharedResizeObserver.observe(el);
   return true;
 }

@@ -196,3 +196,51 @@ test('a resize that keeps the layout leaves the DOM in place', async ({ page }) 
   expect(r.rebuilt).toBeGreaterThan(0);
   expect(r.breaksMatch).toBe(true);
 });
+
+test('while a width keeps changing, each change is laid out before the frame paints, without a ResizeObserver loop error', async ({
+  page,
+}) => {
+  // Laid out a frame late, the old lines paint once rewrapped by the browser at the new width
+  await page.goto('/');
+  const r = await page.evaluate(
+    async ({ observerPath, sample }) => {
+      const { justify } = await import(observerPath);
+      const errors: string[] = [];
+      window.addEventListener('error', (e) => errors.push(e.message));
+      const frame = () => new Promise((res) => requestAnimationFrame(res));
+      const task = () => new Promise((res) => setTimeout(res, 0));
+      const p = document.createElement('p');
+      p.dir = 'rtl';
+      p.style.cssText = 'width:320px;font:20px/1.9 serif';
+      p.textContent = sample;
+      document.body.prepend(p);
+      let commits = 0;
+      const ctrl = justify(p, { lazy: false, onLayout: () => commits++ });
+      for (let i = 0; i < 4; i++) await frame();
+      // Created after the library's, this observer reports after it, just before the paint
+      let committedAtChange = -1;
+      const paintedLaidOut: boolean[] = [];
+      new ResizeObserver(() => {
+        if (committedAtChange >= 0) paintedLaidOut.push(commits > committedAtChange);
+        committedAtChange = -1;
+      }).observe(p);
+      await frame();
+      for (const width of [300, 280, 260, 240, 260, 300]) {
+        // A few frames apart, so a layout left for the next frame has run by the next change
+        for (let i = 0; i < 3; i++) await frame();
+        // Between frames, like a pointer or resize event during a drag
+        await task();
+        committedAtChange = commits;
+        p.style.width = `${width}px`;
+      }
+      for (let i = 0; i < 20; i++) await frame();
+      ctrl.destroy();
+      p.remove();
+      return { paintedLaidOut, errors };
+    },
+    { observerPath: `/@fs${process.cwd()}/src/render/observer.ts`, sample: SAMPLE }
+  );
+  // Only the first change, which only the ResizeObserver sees, paints a frame late
+  expect(r.paintedLaidOut).toEqual([false, true, true, true, true, true]);
+  expect(r.errors).toEqual([]);
+});
