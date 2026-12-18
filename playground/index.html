@@ -23,6 +23,9 @@
       --tint: #f2eee7;
       --rubric: #b83a2d;
       --jade: #14734a;
+      --chip-fill: 100%;
+      --chip-ink: var(--paper);
+      --xray-blend: multiply;
       --ui: 'IBM Plex Sans', system-ui, sans-serif;
       --mono: 'IBM Plex Mono', ui-monospace, monospace;
     }
@@ -35,6 +38,9 @@
         --tint: #1b1a17;
         --rubric: #f2846f;
         --jade: #3fb882;
+        --chip-fill: 30%;
+        --chip-ink: var(--ink);
+        --xray-blend: screen;
       }
     }
     * { box-sizing: border-box; }
@@ -75,9 +81,10 @@
     /* The control row of a cell: a fixed track list per kind */
     .row { display: grid; align-items: center; gap: 8px; min-width: 0; }
     .row-range { grid-template-columns: minmax(0, 1fr) 6.5ch; }
-    .row-font { grid-template-columns: minmax(0, 1fr) auto; }
     .row-feature { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
     .row-check { grid-template-columns: auto minmax(0, 1fr); height: 30px; }
+    .misc-group { grid-column: span 2; }
+    .row-misc { grid-template-columns: auto auto auto; justify-content: start; gap: 14px; height: 30px; }
     .readout {
       font: 500 12px/1 var(--mono);
       font-variant-numeric: tabular-nums;
@@ -159,6 +166,28 @@
       box-shadow: 0 0 0 1px var(--rule);
     }
     .switch u { text-underline-offset: 2px; }
+    /* Inline keyword toggle, as on the showcase: a dotted underline when off, a solid chip when on */
+    .kw {
+      height: 30px;
+      padding: 0 0.45em;
+      border: 0;
+      border-radius: 0;
+      background: none;
+      color: var(--ink);
+      font: 400 12.5px/30px var(--ui);
+      cursor: pointer;
+      text-decoration: underline dotted 1px var(--hair);
+      text-underline-offset: 0.22em;
+      transition: background-color 0.15s, color 0.15s;
+    }
+    .kw:hover { text-decoration-style: solid; }
+    .kw:focus-visible { outline: 1.5px solid var(--ink); outline-offset: 1px; }
+    .kw[aria-checked='true'] {
+      color: var(--chip-ink);
+      background: color-mix(in srgb, var(--jade) var(--chip-fill), var(--paper));
+      text-decoration: none;
+    }
+    .kw:disabled { opacity: 1; color: var(--note); background: none; text-decoration: none; cursor: not-allowed; }
     button:disabled, input:disabled { opacity: 0.5; cursor: not-allowed; }
     select:focus-visible, input:focus-visible, button:focus-visible {
       outline: 1.5px solid var(--jade);
@@ -177,11 +206,12 @@
     .controls-foot {
       grid-column: 1 / -1;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr) auto auto;
       gap: 16px;
       align-items: center;
       min-height: 20px;
     }
+    .reset-btn { height: 24px; padding: 0 9px; font-size: 11.5px; }
     .font-status {
       color: var(--note);
       font-size: 12px;
@@ -235,6 +265,30 @@
       box-shadow: -1px 0 0 var(--rule), 1px 0 0 var(--rule);
     }
     .ar-box a { color: inherit; text-decoration: underline 1px var(--hair); text-underline-offset: 0.35em; }
+    /* X-Ray: the jade interactive layer over the receded visual layer, as on the showcase.
+       The library's own sheet pins these with !important; these selectors are more specific.
+       Where glyphs coincide the layers read as one; every Tatweel shows as ink the jade
+       layer does not carry. */
+    body[data-kashida-xray='true'] #justifyTarget [data-kashida-visual] { opacity: 0.45; }
+    body[data-kashida-xray='true'] #justifyTarget [data-kashida-interactive] { mix-blend-mode: var(--xray-blend); }
+    body[data-kashida-xray='true'] #justifyTarget [data-kashida-interactive],
+    body[data-kashida-xray='true'] #justifyTarget [data-kashida-interactive] * {
+      color: var(--jade) !important;
+      -webkit-text-fill-color: var(--jade) !important;
+    }
+    body[data-kashida-xray='true'] #justifyTarget [data-kashida-interactive] [data-kashida-spacer] {
+      text-decoration: underline 1px var(--jade) !important;
+      text-decoration-color: var(--jade) !important;
+      text-underline-offset: 0.5em;
+    }
+    /* Marked alternates: the library renders each chosen alternate as a span with inline
+       font-feature-settings; tint the whole word, since the alternate may be any letter */
+    body[data-kashida-mark-alts='true'] #justifyTarget span[style*='font-feature-settings'] {
+      background: color-mix(in srgb, var(--jade) var(--chip-fill), var(--paper));
+      color: var(--chip-ink);
+      box-decoration-break: clone;
+      -webkit-box-decoration-break: clone;
+    }
 
     .selection-bar { padding: 28px 0 0; }
     .selection-bar > div:first-child { font: 500 11px/16px var(--mono); color: var(--note); }
@@ -257,6 +311,7 @@
     @media (max-width: 560px) {
       .page { padding: 0 16px 48px; }
       .controls { grid-template-columns: minmax(0, 1fr); }
+      .misc-group { grid-column: auto; }
       .panel-header { grid-template-columns: minmax(0, 1fr); }
       .panel-stats { grid-row: auto; grid-column: 1; text-align: start; }
     }
@@ -285,10 +340,7 @@
 
       <label class="control-group">
         <span>Font</span>
-        <span class="row row-font">
-          <select id="fontSelect"></select>
-          <button id="localFontsBtn" type="button">Local fonts…</button>
-        </span>
+        <select id="fontSelect"></select>
       </label>
 
       <label class="control-group">
@@ -339,13 +391,22 @@
         </span>
       </label>
 
-      <label class="control-group">
-        <span>X-Ray</span>
-        <span class="row row-check">
-          <input id="xrayToggle" type="checkbox" />
-          <span>See through the two layers</span>
-        </span>
-      </label>
+      <div class="control-group" title="justify({ mode }): C-DOM uses two layers so selection and search see plain text; Single-DOM uses one lightweight layer">
+        <span id="modeLabel">Render mode</span>
+        <div id="modeSwitch" class="switch" role="radiogroup" aria-labelledby="modeLabel">
+          <button type="button" role="radio" data-mode="c-dom" aria-checked="true">C-DOM</button>
+          <button type="button" role="radio" data-mode="single-dom" aria-checked="false">Single-DOM</button>
+        </div>
+      </div>
+
+      <div class="control-group misc-group" title="Hanging punctuation lets stops and quotes slip past the measure; X-Ray shows through the two C-DOM layers; Mark alternates highlights words set in a calligraphic alternate">
+        <span>Misc</span>
+        <div class="row row-misc">
+          <button type="button" class="kw" id="hangingToggle" role="switch" aria-checked="true">Hanging punctuation</button>
+          <button type="button" class="kw" id="xrayToggle" role="switch" aria-checked="false">X-ray</button>
+          <button type="button" class="kw" id="markAltsToggle" role="switch" aria-checked="false" disabled>Mark alternates</button>
+        </div>
+      </div>
 
       <label class="control-group custom-text" id="customTextGroup" hidden>
         <span>Custom text · plain text, a line break becomes &lt;br&gt;</span>
@@ -355,6 +416,7 @@
       <div class="controls-foot">
         <div id="fontStatus" class="font-status"></div>
         <span id="channelBadge" class="channel-badge">Measured in: Canvas</span>
+        <button id="resetDefaultsBtn" class="reset-btn" type="button" title="Clear saved settings and restore the initial state">Reset defaults</button>
       </div>
     </div>
 
@@ -362,23 +424,12 @@
       <section class="panel">
         <div class="panel-header">
           <div class="panel-title-row">
-            <span class="panel-title">C-DOM (default, two layers)</span>
-            <span id="cDomStats" class="panel-stats"></span>
+            <span id="justifyTitle" class="panel-title">C-DOM (default, two layers)</span>
+            <span id="justifyStats" class="panel-stats"></span>
           </div>
-          <span class="panel-sub">aria-hidden visual layer over a transparent inline layer: links stay whole, no doubled ink</span>
+          <span id="justifySub" class="panel-sub">aria-hidden visual layer over a transparent inline layer: links stay whole, no doubled ink</span>
         </div>
-        <p id="cDomTarget" class="ar-box" dir="rtl" lang="ar"></p>
-      </section>
-
-      <section class="panel">
-        <div class="panel-header">
-          <div class="panel-title-row">
-            <span class="panel-title">Single-DOM (one layer)</span>
-            <span id="singleDomStats" class="panel-stats"></span>
-          </div>
-          <span class="panel-sub">One soft-wrapped layer; copy and drag strip U+0640</span>
-        </div>
-        <p id="singleDomTarget" class="ar-box" dir="rtl" lang="ar"></p>
+        <p id="justifyTarget" class="ar-box" dir="rtl" lang="ar"></p>
       </section>
 
       <section class="panel panel-native">

@@ -191,6 +191,11 @@ export function localFontsSupported(): boolean {
   return typeof (window as unknown as { queryLocalFonts?: unknown }).queryLocalFonts === 'function';
 }
 
+/** Whether queryLocalFonts() has populated the font blobs used for feature inspection. */
+export function hasLocalFaces(): boolean {
+  return localFaces.size > 0;
+}
+
 /**
  * True when `family` renders Arabic itself: with the family first in the stack, the width
  * of an Arabic string must not depend on which (different) fallback follows it.
@@ -203,6 +208,17 @@ function coversArabic(ctx: CanvasRenderingContext2D, family: string): boolean {
   ctx.font = `20px ${quoted}, Cairo`;
   const b = ctx.measureText(sample).width;
   return Math.abs(a - b) < 0.01;
+}
+
+/** Builds a FontSource for an installed family (also used to restore the cached list). */
+export function localFontSource(family: string): FontSource {
+  return {
+    key: `local:${family}`,
+    label: family,
+    group: 'local',
+    cssFamily: `"${family.replace(/["\\]/g, '')}", "Geeza Pro", sans-serif`,
+    localFamily: family,
+  };
 }
 
 /**
@@ -231,11 +247,5 @@ export async function loadLocalArabicFonts(): Promise<FontSource[]> {
   return Array.from(localFaces.keys())
     .filter((family) => !family.startsWith('.') && coversArabic(ctx, family))
     .sort((a, b) => a.localeCompare(b))
-    .map((family) => ({
-      key: `local:${family}`,
-      label: family,
-      group: 'local' as const,
-      cssFamily: `"${family.replace(/["\\]/g, '')}", "Geeza Pro", sans-serif`,
-      localFamily: family,
-    }));
+    .map((family) => localFontSource(family));
 }

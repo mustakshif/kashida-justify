@@ -12,7 +12,7 @@ const TATWEEL = 'ـ';
 test.describe('integration entries', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await page.waitForSelector('#cDomTarget [data-kashida-visual]');
+    await page.waitForSelector('#justifyTarget [data-kashida-visual]');
   });
 
   test('justifyAll accepts a selector, and update() re-runs with new options and modes', async ({

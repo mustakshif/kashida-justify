@@ -7,8 +7,10 @@ import {
 import {
   ensureRenderable,
   FONT_CATALOG,
+  hasLocalFaces,
   inspectSource,
   loadLocalArabicFonts,
+  localFontSource,
   localFontsSupported,
   type FontSource,
 } from './font-catalog';
@@ -47,13 +49,13 @@ const ALWAYS_ON = new Set([
 
 const sources = new Map<string, FontSource>(FONT_CATALOG.map((src) => [src.key, src]));
 
-const cDomTarget = document.getElementById('cDomTarget')!;
-const singleDomTarget = document.getElementById('singleDomTarget')!;
+const justifyTarget = document.getElementById('justifyTarget')!;
 const nativeTarget = document.getElementById('nativeTarget')!;
 const rightTarget = document.getElementById('rightTarget')!;
 
-const cDomStats = document.getElementById('cDomStats')!;
-const singleDomStats = document.getElementById('singleDomStats')!;
+const justifyTitle = document.getElementById('justifyTitle')!;
+const justifySub = document.getElementById('justifySub')!;
+const justifyStats = document.getElementById('justifyStats')!;
 const nativeStats = document.getElementById('nativeStats')!;
 const rightStats = document.getElementById('rightStats')!;
 const channelBadge = document.getElementById('channelBadge')!;
@@ -80,22 +82,29 @@ const sizeSlider = document.getElementById('sizeSlider') as HTMLInputElement;
 const sizeValue = document.getElementById('sizeValue')!;
 const customTextGroup = document.getElementById('customTextGroup')!;
 const customText = document.getElementById('customText') as HTMLTextAreaElement;
-const xrayToggle = document.getElementById('xrayToggle') as HTMLInputElement;
+const xrayToggle = document.getElementById('xrayToggle') as HTMLButtonElement;
+const hangingToggle = document.getElementById('hangingToggle') as HTMLButtonElement;
+const markAltsToggle = document.getElementById('markAltsToggle') as HTMLButtonElement;
+const resetDefaultsBtn = document.getElementById('resetDefaultsBtn') as HTMLButtonElement;
 const stretchButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>('#stretchSwitch [data-stretch]')
 );
 let stretchStyle: 'compact' | 'expansive' = 'compact';
+const modeButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>('#modeSwitch [data-mode]')
+);
+let renderMode: 'c-dom' | 'single-dom' = 'c-dom';
+let xrayEnabled = false;
+let hangingPunctuation = true;
+let markAlternates = false;
+let preserveMenuSelection = false;
 const alternateSelect = document.getElementById(
   'alternateSelect'
 ) as HTMLSelectElement;
-const localFontsBtn = document.getElementById(
-  'localFontsBtn'
-) as HTMLButtonElement;
 const fontStatus = document.getElementById('fontStatus')!;
 const selectionOutput = document.getElementById('selectionOutput')!;
 
-let cDomCtrl: JustifyController | null = null;
-let singleDomCtrl: JustifyController | null = null;
+let justifyCtrl: JustifyController | null = null;
 
 function countRenderedLines(el: HTMLElement): number {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -156,15 +165,44 @@ let batchingWidth = false;
 let nativeStatsTimer = 0;
 
 function updateChannelBadge(): void {
-  const prof = extractStyleProfile(cDomTarget);
+  const prof = extractStyleProfile(justifyTarget);
   channelBadge.textContent = prof.needsDomSandbox
     ? `Measured in: DOM sandbox (${prof.fontFeatureSettings})`
     : 'Measured in: offscreen Canvas';
 }
 
+function updateModeCopy(): void {
+  const single = renderMode === 'single-dom';
+  justifyTitle.textContent = single ? 'Single-DOM (one layer)' : 'C-DOM (default, two layers)';
+  justifySub.textContent = single
+    ? 'One soft-wrapped layer; copy and drag strip U+0640'
+    : 'aria-hidden visual layer over a transparent inline layer: links stay whole, no doubled ink';
+}
+
+function hasLiveAlternates(): boolean {
+  const prep = justifyCtrl?.getPrepared();
+  return (
+    !!prep &&
+    prep.words.some((w) => w.options.some((o) => o.quotaGroup === 'alternate'))
+  );
+}
+
+function syncMarkAlternates(): void {
+  const available = hasLiveAlternates();
+  markAltsToggle.disabled = !available;
+  markAltsToggle.title = available
+    ? 'Highlight words set in a calligraphic alternate'
+    : 'Available when the chosen alternate feature widens words in this font';
+  document.body.setAttribute(
+    'data-kashida-mark-alts',
+    markAlternates && available ? 'true' : 'false'
+  );
+}
+
 function updateStats(includeNative = true): void {
-  cDomStats.textContent = formatControllerStats(cDomCtrl);
-  singleDomStats.textContent = formatControllerStats(singleDomCtrl);
+  justifyStats.textContent = formatControllerStats(justifyCtrl);
+  syncMarkAlternates();
+  scheduleSettingsSave();
   if (includeNative) {
     nativeStats.textContent = `${countRenderedLines(nativeTarget)} lines`;
     rightStats.textContent = `${countRenderedLines(rightTarget)} lines`;
@@ -237,7 +275,14 @@ function populateFeatureOptions(inspection: FontInspection | null): void {
   addOption(featureSelect, 'custom', 'Custom font-feature-settings…');
 
   const values = Array.from(featureSelect.options).map((o) => o.value);
-  featureSelect.value = values.includes(prev) ? prev : 'normal';
+  if (values.includes(prev)) {
+    featureSelect.value = prev;
+  } else if (!inspection && preserveMenuSelection && prev && prev !== 'normal') {
+    addOption(featureSelect, prev, prev);
+    featureSelect.value = prev;
+  } else {
+    featureSelect.value = 'normal';
+  }
   customFeatureInput.disabled = featureSelect.value !== 'custom';
 }
 
@@ -266,7 +311,14 @@ function populateAlternateOptions(inspection: FontInspection | null): boolean {
   }
   for (const f of ordered) addOption(alternateSelect, f.tag, featureLabel(f));
   const values = Array.from(alternateSelect.options).map((o) => o.value);
-  alternateSelect.value = values.includes(prev) ? prev : '';
+  if (values.includes(prev)) {
+    alternateSelect.value = prev;
+  } else if (!inspection && preserveMenuSelection && prev) {
+    addOption(alternateSelect, prev, prev);
+    alternateSelect.value = prev;
+  } else {
+    alternateSelect.value = '';
+  }
   return alternateSelect.value !== prev;
 }
 
@@ -294,8 +346,7 @@ function onFontChange(): void {
   populateFeatureOptions(null);
   if (populateAlternateOptions(null)) mountAll();
   applyTypographyStyles();
-  cDomCtrl?.reprepare();
-  singleDomCtrl?.reprepare();
+  justifyCtrl?.reprepare();
   updateChannelBadge();
   updateStats();
 
@@ -310,8 +361,11 @@ function onFontChange(): void {
     try {
       await ensureRenderable(src);
       if (token !== fontToken) return;
-      cDomCtrl?.reprepare();
-      singleDomCtrl?.reprepare();
+      justifyCtrl?.reprepare();
+      if (src.group === 'local' && !hasLocalFaces()) {
+        fontStatus.textContent = `${src.label}: features will be inspected once local fonts load…`;
+        return;
+      }
       const inspection = await inspectSource(src);
       if (token !== fontToken) return;
       populateFeatureOptions(inspection);
@@ -340,7 +394,7 @@ function resolveFeatureSetting(): string {
 function applyTypographyStyles(): void {
   const src = currentSource();
   const feat = resolveFeatureSetting();
-  for (const el of [cDomTarget, singleDomTarget, nativeTarget, rightTarget]) {
+  for (const el of [justifyTarget, nativeTarget, rightTarget]) {
     el.style.fontFamily = src.cssFamily;
     el.style.fontFeatureSettings = feat;
     el.style.fontSize = `${sizeSlider.value}px`;
@@ -356,15 +410,13 @@ function customHtml(): string {
 }
 
 function mountAll(): void {
-  cDomCtrl?.destroy();
-  singleDomCtrl?.destroy();
+  justifyCtrl?.destroy();
 
   const html =
     sampleSelect.value === 'custom'
       ? customHtml()
       : (SAMPLES[sampleSelect.value] ?? SAMPLES.richtext!);
-  cDomTarget.innerHTML = html;
-  singleDomTarget.innerHTML = html;
+  justifyTarget.innerHTML = html;
   nativeTarget.innerHTML = html;
   rightTarget.innerHTML = html;
 
@@ -381,23 +433,17 @@ function mountAll(): void {
   const onLayout = () => {
     if (!batchingWidth) updateStats();
   };
-  cDomCtrl = justify(cDomTarget, {
-    mode: 'c-dom',
+  justifyCtrl = justify(justifyTarget, {
+    mode: renderMode,
     stretchStyle,
-    maxKashidaWidth,
-    minSpaceRatio,
-    alternateFeatures,
-    onLayout,
-  });
-  singleDomCtrl = justify(singleDomTarget, {
-    mode: 'single-dom',
-    stretchStyle,
+    hangingPunctuation,
     maxKashidaWidth,
     minSpaceRatio,
     alternateFeatures,
     onLayout,
   });
 
+  updateModeCopy();
   updateChannelBadge();
   updateStats();
 }
@@ -408,11 +454,10 @@ function flushWidth(): void {
   widthRaf = 0;
   const w = `${widthSlider.value}px`;
   widthValue.textContent = w;
-  cDomTarget.style.width = w;
-  singleDomTarget.style.width = w;
+  justifyTarget.style.width = w;
   nativeTarget.style.width = w;
   rightTarget.style.width = w;
-  const active = [cDomCtrl, singleDomCtrl].filter((c): c is JustifyController => c !== null);
+  const active = justifyCtrl ? [justifyCtrl] : [];
   if (active.length > 0) {
     batchingWidth = true;
     try {
@@ -439,8 +484,7 @@ function applyWidthNow(): void {
   }
   const w = `${widthSlider.value}px`;
   widthValue.textContent = w;
-  cDomTarget.style.width = w;
-  singleDomTarget.style.width = w;
+  justifyTarget.style.width = w;
   nativeTarget.style.width = w;
   rightTarget.style.width = w;
 }
@@ -476,24 +520,103 @@ fontSelect.addEventListener('change', () => {
 
 alternateSelect.addEventListener('change', mountAll);
 
-if (localFontsSupported()) {
-  localFontsBtn.addEventListener('click', async () => {
-    localFontsBtn.disabled = true;
-    fontStatus.textContent = 'Reading local fonts (the browser will ask for permission)…';
-    try {
-      const locals = await loadLocalArabicFonts();
-      for (const src of locals) sources.set(src.key, src);
-      buildFontSelect(locals);
-      fontStatus.textContent = `Found ${locals.length} local fonts with Arabic glyphs; added to the font menu.`;
-    } catch (err) {
-      fontStatus.textContent = `Could not read local fonts: ${(err as Error).message}`;
-    } finally {
-      localFontsBtn.disabled = false;
+const LOCAL_FONTS_CACHE_KEY = 'kashida-playground-local-fonts';
+const AUTO_LOCAL_FONTS_EVENTS = ['pointerdown', 'keydown', 'touchstart'] as const;
+let localFontsLoading = false;
+let localFontsLoaded = false;
+let autoLocalFontsArmed = false;
+let retryLocalFontsAfterLoad = false;
+
+function readCachedLocalFonts(): FontSource[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_FONTS_CACHE_KEY);
+    if (!raw) return [];
+    const names: unknown = JSON.parse(raw);
+    if (!Array.isArray(names)) return [];
+    return names
+      .filter((n): n is string => typeof n === 'string' && n.length > 0)
+      .map((family) => localFontSource(family));
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedLocalFonts(locals: FontSource[]): void {
+  try {
+    const families = locals.map((s) => s.localFamily).filter((f): f is string => !!f);
+    localStorage.setItem(LOCAL_FONTS_CACHE_KEY, JSON.stringify(families));
+  } catch {
+    // Storage unavailable: the list still refreshes on next load after a gesture
+  }
+}
+
+function disarmAutoLocalFonts(): void {
+  if (!autoLocalFontsArmed) return;
+  autoLocalFontsArmed = false;
+  for (const type of AUTO_LOCAL_FONTS_EVENTS) {
+    document.removeEventListener(type, onFirstGestureForFonts, true);
+  }
+}
+
+function onFirstGestureForFonts(): void {
+  disarmAutoLocalFonts();
+  if (localFontsLoading) {
+    retryLocalFontsAfterLoad = true;
+    return;
+  }
+  void refreshLocalFonts();
+}
+
+function armAutoLocalFonts(): void {
+  if (autoLocalFontsArmed) return;
+  autoLocalFontsArmed = true;
+  for (const type of AUTO_LOCAL_FONTS_EVENTS) {
+    document.addEventListener(type, onFirstGestureForFonts, true);
+  }
+}
+
+async function refreshLocalFonts(): Promise<void> {
+  if (localFontsLoading || localFontsLoaded) return;
+  localFontsLoading = true;
+  try {
+    const locals = await loadLocalArabicFonts();
+    const previousKey = fontSelect.value;
+    for (const [key, src] of Array.from(sources)) {
+      if (src.group === 'local') sources.delete(key);
     }
+    for (const src of locals) sources.set(src.key, src);
+    buildFontSelect(locals);
+    if (locals.length > 0) {
+      localFontsLoaded = true;
+      writeCachedLocalFonts(locals);
+      disarmAutoLocalFonts();
+    }
+    const selectionChanged = fontSelect.value !== previousKey;
+    if (selectionChanged || (locals.length > 0 && currentSource().group === 'local')) {
+      const previousPreserve = preserveMenuSelection;
+      preserveMenuSelection = true;
+      onFontChange();
+      preserveMenuSelection = previousPreserve;
+    } else if (locals.length > 0) {
+      fontStatus.textContent = `Found ${locals.length} local fonts with Arabic glyphs; added to the font menu.`;
+    }
+  } catch {
+    // No user activation yet, or the API is blocked: retry on the first gesture
+  } finally {
+    localFontsLoading = false;
+    if (retryLocalFontsAfterLoad) {
+      retryLocalFontsAfterLoad = false;
+      void refreshLocalFonts();
+    }
+  }
+}
+
+function initLocalFonts(): void {
+  if (!localFontsSupported()) return;
+  armAutoLocalFonts();
+  void refreshLocalFonts().then(() => {
+    if (localFontsLoaded) disarmAutoLocalFonts();
   });
-} else {
-  localFontsBtn.disabled = true;
-  localFontsBtn.title = 'This browser does not support the Local Font Access API (needs Chromium 103+)';
 }
 
 sampleSelect.addEventListener('change', () => {
@@ -520,8 +643,7 @@ spaceSlider.addEventListener('input', () => {
     spaceRaf = requestAnimationFrame(() => {
       spaceRaf = 0;
       const ratio = Number(spaceSlider.value);
-      cDomCtrl?.update({ minSpaceRatio: ratio });
-      singleDomCtrl?.update({ minSpaceRatio: ratio });
+      justifyCtrl?.update({ minSpaceRatio: ratio });
       updateStats(false);
       scheduleNativeStats();
     });
@@ -531,8 +653,7 @@ spaceSlider.addEventListener('input', () => {
 sizeSlider.addEventListener('input', () => {
   sizeValue.textContent = `${sizeSlider.value}px`;
   applyTypographyStyles();
-  cDomCtrl?.reprepare();
-  singleDomCtrl?.reprepare();
+  justifyCtrl?.reprepare();
   updateChannelBadge();
   updateStats();
 });
@@ -540,16 +661,14 @@ sizeSlider.addEventListener('input', () => {
 featureSelect.addEventListener('change', () => {
   customFeatureInput.disabled = featureSelect.value !== 'custom';
   applyTypographyStyles();
-  cDomCtrl?.reprepare();
-  singleDomCtrl?.reprepare();
+  justifyCtrl?.reprepare();
   updateChannelBadge();
   updateStats();
 });
 
 customFeatureInput.addEventListener('input', () => {
   applyTypographyStyles();
-  cDomCtrl?.reprepare();
-  singleDomCtrl?.reprepare();
+  justifyCtrl?.reprepare();
   updateChannelBadge();
   updateStats();
 });
@@ -562,8 +681,7 @@ kashidaSlider.addEventListener('input', () => {
     kashidaRaf = requestAnimationFrame(() => {
       kashidaRaf = 0;
       const maxK = Number(kashidaSlider.value);
-      cDomCtrl?.update({ maxKashidaWidth: maxK });
-      singleDomCtrl?.update({ maxKashidaWidth: maxK });
+      justifyCtrl?.update({ maxKashidaWidth: maxK });
       updateStats(false);
       scheduleNativeStats();
     });
@@ -580,6 +698,36 @@ function setStretch(next: 'compact' | 'expansive'): void {
 for (const b of stretchButtons) {
   b.addEventListener('click', () => setStretch(b.dataset.stretch as 'compact' | 'expansive'));
 }
+function setXray(on: boolean): void {
+  xrayEnabled = on;
+  xrayToggle.setAttribute('aria-checked', String(on));
+  document.body.setAttribute('data-kashida-xray', on ? 'true' : 'false');
+}
+for (const b of modeButtons) {
+  b.addEventListener('click', () => {
+    const next = b.dataset.mode as 'c-dom' | 'single-dom';
+    if (next === renderMode) return;
+    renderMode = next;
+    for (const other of modeButtons) {
+      other.setAttribute('aria-checked', String(other.dataset.mode === next));
+    }
+    const single = renderMode === 'single-dom';
+    // X-Ray only applies to the two C-DOM layers
+    if (single) setXray(false);
+    xrayToggle.disabled = single;
+    updateModeCopy();
+    justifyCtrl?.update({ mode: renderMode });
+    updateStats(false);
+    scheduleNativeStats();
+  });
+}
+hangingToggle.addEventListener('click', () => {
+  hangingPunctuation = !hangingPunctuation;
+  hangingToggle.setAttribute('aria-checked', String(hangingPunctuation));
+  justifyCtrl?.update({ hangingPunctuation });
+  updateStats(false);
+  scheduleNativeStats();
+});
 // C and E switch the stretch style, as on the showcase
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
@@ -590,11 +738,18 @@ document.addEventListener('keydown', (e) => {
   else if (key === 'e') setStretch('expansive');
 });
 
-xrayToggle.addEventListener('change', () => {
-  document.body.setAttribute(
-    'data-kashida-xray',
-    xrayToggle.checked ? 'true' : 'false'
-  );
+xrayToggle.addEventListener('click', () => {
+  if (xrayToggle.disabled) return;
+  setXray(!xrayEnabled);
+  scheduleSettingsSave();
+});
+
+markAltsToggle.addEventListener('click', () => {
+  if (markAltsToggle.disabled) return;
+  markAlternates = !markAlternates;
+  markAltsToggle.setAttribute('aria-checked', String(markAlternates));
+  syncMarkAlternates();
+  scheduleSettingsSave();
 });
 
 document.addEventListener('selectionchange', () => {
@@ -614,17 +769,227 @@ if (document.fonts) {
   });
 }
 
-buildFontSelect([]);
+interface PlaygroundSettings {
+  width: number;
+  size: number;
+  font: string;
+  sample: string;
+  feature: string;
+  customFeature: string;
+  alternate: string;
+  stretchStyle: 'compact' | 'expansive';
+  maxKashidaWidth: number;
+  minSpaceRatio: number;
+  renderMode: 'c-dom' | 'single-dom';
+  hangingPunctuation: boolean;
+  xray: boolean;
+  markAlternates: boolean;
+  customText: string;
+}
+
+const SETTINGS_KEY = 'kashida-playground-settings';
+const DEFAULT_SETTINGS: PlaygroundSettings = {
+  width: 420,
+  size: 19,
+  font: 'system',
+  sample: 'richtext',
+  feature: 'normal',
+  customFeature: '',
+  alternate: '',
+  stretchStyle: 'compact',
+  maxKashidaWidth: 1.25,
+  minSpaceRatio: 0.88,
+  renderMode: 'c-dom',
+  hangingPunctuation: true,
+  xray: false,
+  markAlternates: false,
+  customText: '',
+};
+let settingsReady = false;
+let saveTimer = 0;
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(max, Math.max(min, value))
+    : fallback;
+}
+
+function normalizeSettings(raw: unknown): PlaygroundSettings {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const d = DEFAULT_SETTINGS;
+  const sample =
+    typeof r.sample === 'string' && (r.sample === 'custom' || r.sample in SAMPLES)
+      ? r.sample
+      : d.sample;
+  return {
+    width: clampNumber(r.width, 200, Number(widthSlider.max), d.width),
+    size: clampNumber(r.size, 12, 40, d.size),
+    font: typeof r.font === 'string' ? r.font : d.font,
+    sample,
+    feature: typeof r.feature === 'string' && r.feature ? r.feature : d.feature,
+    customFeature: typeof r.customFeature === 'string' ? r.customFeature : d.customFeature,
+    alternate: typeof r.alternate === 'string' ? r.alternate : d.alternate,
+    stretchStyle: r.stretchStyle === 'expansive' ? 'expansive' : 'compact',
+    maxKashidaWidth: clampNumber(r.maxKashidaWidth, 0, 2.5, d.maxKashidaWidth),
+    minSpaceRatio: clampNumber(r.minSpaceRatio, 0.5, 1, d.minSpaceRatio),
+    renderMode: r.renderMode === 'single-dom' ? 'single-dom' : 'c-dom',
+    hangingPunctuation:
+      typeof r.hangingPunctuation === 'boolean' ? r.hangingPunctuation : d.hangingPunctuation,
+    xray: typeof r.xray === 'boolean' ? r.xray : d.xray,
+    markAlternates:
+      typeof r.markAlternates === 'boolean' ? r.markAlternates : d.markAlternates,
+    customText: typeof r.customText === 'string' ? r.customText : d.customText,
+  };
+}
+
+function readSavedSettings(): PlaygroundSettings | null {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return null;
+    return normalizeSettings(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function setSelectValueOrTemp(select: HTMLSelectElement, value: string): void {
+  if (value && !Array.from(select.options).some((o) => o.value === value)) {
+    addOption(select, value, value);
+  }
+  select.value = value;
+}
+
+function applySettingsToControls(s: PlaygroundSettings): void {
+  widthSlider.value = String(s.width);
+  widthSlider.dataset.atMax = String(widthSlider.value === widthSlider.max);
+  widthValue.textContent = `${widthSlider.value}px`;
+
+  sizeSlider.value = String(s.size);
+  sizeValue.textContent = `${sizeSlider.value}px`;
+
+  spaceSlider.value = String(s.minSpaceRatio);
+  spaceValue.textContent = `${Number(spaceSlider.value).toFixed(2)}×`;
+
+  kashidaSlider.value = String(s.maxKashidaWidth);
+  kashidaValue.textContent = `${Number(kashidaSlider.value).toFixed(2)}em`;
+
+  stretchStyle = s.stretchStyle;
+  for (const b of stretchButtons) {
+    b.setAttribute('aria-checked', String(b.dataset.stretch === stretchStyle));
+  }
+
+  renderMode = s.renderMode;
+  for (const b of modeButtons) {
+    b.setAttribute('aria-checked', String(b.dataset.mode === renderMode));
+  }
+
+  hangingPunctuation = s.hangingPunctuation;
+  hangingToggle.setAttribute('aria-checked', String(hangingPunctuation));
+
+  xrayToggle.disabled = renderMode === 'single-dom';
+  setXray(renderMode === 'c-dom' && s.xray);
+
+  markAlternates = s.markAlternates;
+  markAltsToggle.setAttribute('aria-checked', String(markAlternates));
+
+  fontSelect.value = sources.has(s.font) ? s.font : 'system';
+  sampleSelect.value = s.sample;
+  customText.value = s.customText;
+  customTextGroup.hidden = s.sample !== 'custom';
+
+  customFeatureInput.value = s.customFeature;
+  setSelectValueOrTemp(featureSelect, s.feature);
+  customFeatureInput.disabled = featureSelect.value !== 'custom';
+  setSelectValueOrTemp(alternateSelect, s.alternate);
+}
+
+function collectSettings(): PlaygroundSettings {
+  return {
+    width: Number(widthSlider.value),
+    size: Number(sizeSlider.value),
+    font: fontSelect.value || 'system',
+    sample: sampleSelect.value || 'richtext',
+    feature: featureSelect.value || 'normal',
+    customFeature: customFeatureInput.value,
+    alternate: alternateSelect.value,
+    stretchStyle,
+    maxKashidaWidth: Number(kashidaSlider.value),
+    minSpaceRatio: Number(spaceSlider.value),
+    renderMode,
+    hangingPunctuation,
+    xray: renderMode === 'c-dom' && xrayEnabled,
+    markAlternates,
+    customText: customText.value,
+  };
+}
+
+function writeSettingsNow(): void {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+  }
+  if (!settingsReady) return;
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(collectSettings()));
+  } catch {
+    // Storage unavailable: settings last for the session only
+  }
+}
+
+function scheduleSettingsSave(): void {
+  if (!settingsReady) return;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(writeSettingsNow, 120);
+}
+
+function resetToDefaults(): void {
+  settingsReady = false;
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  try {
+    localStorage.removeItem(SETTINGS_KEY);
+  } catch {
+    // Nothing to clear
+  }
+  applySettingsToControls(DEFAULT_SETTINGS);
+  applyWidthNow();
+  preserveMenuSelection = true;
+  mountAll();
+  onFontChange();
+  preserveMenuSelection = false;
+  settingsReady = true;
+}
+
+resetDefaultsBtn.addEventListener('click', resetToDefaults);
+window.addEventListener('pagehide', () => {
+  if (settingsReady) writeSettingsNow();
+});
+
+const savedSettings = readSavedSettings();
+const cachedLocalFonts = readCachedLocalFonts();
+const savedFontKey = savedSettings?.font ?? '';
+if (savedFontKey.startsWith('local:') && !cachedLocalFonts.some((s) => s.key === savedFontKey)) {
+  const family = savedFontKey.slice('local:'.length);
+  if (family) cachedLocalFonts.push(localFontSource(family));
+}
+for (const src of cachedLocalFonts) sources.set(src.key, src);
+buildFontSelect(cachedLocalFonts);
 populateFeatureOptions(null);
 populateAlternateOptions(null);
+preserveMenuSelection = true;
+applySettingsToControls(savedSettings ?? DEFAULT_SETTINGS);
 applyWidthNow();
 mountAll();
 onFontChange();
+preserveMenuSelection = false;
+settingsReady = true;
+initLocalFonts();
 
 // Expose controllers for Playwright E2E inspection
 (window as unknown as Record<string, unknown>).__kashidaDebug = {
-  getCDomController: () => cDomCtrl,
-  getSingleDomController: () => singleDomCtrl,
+  getController: () => justifyCtrl,
+  getCDomController: () => (renderMode === 'c-dom' ? justifyCtrl : null),
+  getSingleDomController: () => (renderMode === 'single-dom' ? justifyCtrl : null),
   remount: mountAll,
   updateStats,
   justify,

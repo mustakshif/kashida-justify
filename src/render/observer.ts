@@ -259,7 +259,10 @@ function createParagraph(el: HTMLElement, initialOptions: JustifyOptions | undef
   /** Phase 1 (reads only): extracts tokens on first use, re-samples styles afterwards. */
   function prepare(): void {
     if (destroyed || !needsPrepare) return;
-    if (!currentRootProfile) {
+    // Without a renderer the DOM is the untouched original markup (first run, or after a
+    // renderer was destroyed for a mode switch), so there are no data-kashida-anc-id
+    // markers to refresh from: re-extract tokens and their live style profiles instead.
+    if (!currentRootProfile || !renderer) {
       const extracted = extractInlineTokens(el);
       tokens = extracted.tokens;
       currentRootProfile = extracted.rootProfile;

@@ -16,9 +16,10 @@
 
   <p>
     <a href="https://mustakshif.github.io/kashida-justify/">Live Specimen</a> ·
+    <a href="https://chromewebstore.google.com/detail/kashida-justify/ehpnnjojldbgamefcboeepfnlpobocjd">Chrome Web Store</a> ·
     <a href="#installation--usage">Installation</a> ·
     <a href="#options-reference-justifyoptions">Options</a> ·
-    <a href="#browser-extension-in-development">Browser Extension</a>
+    <a href="#browser-extension">Browser Extension</a>
   </p>
 </div>
 
@@ -149,9 +150,9 @@ import {
 
 ---
 
-## Browser Extension (In Development)
+## Browser Extension
 
-> **Status:** In active development—not yet published to the Chrome Web Store or Firefox Add-ons. You can build and load it locally to try it out.
+Available on the [Chrome Web Store](https://chromewebstore.google.com/detail/kashida-justify/ehpnnjojldbgamefcboeepfnlpobocjd) (works on Chrome, Edge, and other Chromium browsers). Firefox support can be built and loaded locally from source.
 
 The `extension/` directory provides a Manifest V3 browser extension for Chrome, Edge, and Firefox that lets users enable `kashida-justify` per origin on any Arabic website.
 
