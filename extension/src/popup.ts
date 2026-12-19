@@ -16,6 +16,7 @@ const optionsEl = document.getElementById('options') as HTMLFieldSetElement;
 const modeEl = document.getElementById('mode') as HTMLInputElement;
 const stretchStyleEl = document.getElementById('stretchStyle') as HTMLInputElement;
 const hangingEl = document.getElementById('hangingPunctuation') as HTMLInputElement;
+const alternatesEl = document.getElementById('alternates') as HTMLInputElement;
 const includeStartEl = document.getElementById('includeStart') as HTMLInputElement;
 const statusEl = document.getElementById('status')!;
 const allowAllEl = document.getElementById('allowAll') as HTMLButtonElement;
@@ -43,6 +44,7 @@ function show(enabled: boolean, s: SiteSettings): void {
   modeEl.checked = s.mode === 'c-dom';
   stretchStyleEl.checked = s.stretchStyle === 'expansive';
   hangingEl.checked = s.hangingPunctuation !== false;
+  alternatesEl.checked = s.alternates === true;
   includeStartEl.checked = s.includeStart;
 }
 
@@ -51,6 +53,7 @@ function currentOptions(): SiteSettings {
     mode: modeEl.checked ? 'c-dom' : 'single-dom',
     stretchStyle: stretchStyleEl.checked ? 'expansive' : 'compact',
     hangingPunctuation: hangingEl.checked,
+    alternates: alternatesEl.checked,
     includeStart: includeStartEl.checked,
   };
 }
@@ -133,6 +136,7 @@ async function main(): Promise<void> {
   modeEl.addEventListener('change', onOptionChange);
   stretchStyleEl.addEventListener('change', onOptionChange);
   hangingEl.addEventListener('change', onOptionChange);
+  alternatesEl.addEventListener('change', onOptionChange);
   includeStartEl.addEventListener('change', onOptionChange);
 }
 

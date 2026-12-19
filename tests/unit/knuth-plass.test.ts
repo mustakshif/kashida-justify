@@ -278,4 +278,16 @@ describe('space compression', () => {
     expect(lines.length).toBe(2);
     expect(lines.every((l) => l.extraWordSpacing >= 0)).toBe(true);
   });
+
+  it('keeps a shrink-to-fit single line unstretched even at exact width', () => {
+    const single = { ...prepared, words: prepared.words.slice(0, 4) };
+    // Natural width of 4 words (50 each) + 3 gaps (5 each) = 215px
+    for (const width of [215, 214.7]) {
+      for (const minSpaceRatio of [0.88, 1]) {
+        const lines = layoutParagraph(single, width, { minSpaceRatio });
+        expect(lines.length).toBe(1);
+        expect(lines[0]!.selectedOptions.every((o) => o === null)).toBe(true);
+      }
+    }
+  });
 });

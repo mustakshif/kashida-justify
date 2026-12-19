@@ -1,7 +1,7 @@
 import { justifyAll } from '../../src/render/observer';
-import type { JustifyController } from '../../src/types';
-import { CANDIDATE_SELECTOR, findCandidates, isCandidate } from './candidates';
-import type { SiteSettings } from './settings';
+import type { JustifyController, JustifyOptions } from '../../src/types';
+import { CANDIDATE_SELECTOR, findCandidates, isCandidate, isHeading } from './candidates';
+import { DEFAULT_ALTERNATE_FEATURES, type SiteSettings } from './settings';
 
 export interface SiteJustifier {
   /** Paragraphs currently justified. */
@@ -12,6 +12,7 @@ export interface SiteJustifier {
 
 /** How long to wait after the page changes before looking for new paragraphs. */
 const SETTLE_MS = 120;
+const HEADING_MAX_KASHIDA_WIDTH = 2.5;
 
 /**
  * Justifies the qualifying paragraphs of `doc` (see candidates.ts), lazily so only those
@@ -20,13 +21,18 @@ const SETTLE_MS = 120;
  */
 export function startSiteJustifier(doc: Document, settings: SiteSettings): SiteJustifier {
   const controllers = new Map<HTMLElement, JustifyController>();
-  const options = {
+  const options: JustifyOptions = {
     mode: settings.mode,
     stretchStyle: settings.stretchStyle,
     // Settings saved before this option existed lack it: on, as by default
     hangingPunctuation: settings.hangingPunctuation !== false,
+    ...(settings.alternates ? { alternateFeatures: [...DEFAULT_ALTERNATE_FEATURES] } : {}),
     lazy: true,
-  } as const;
+  };
+  const headingOptions: JustifyOptions = {
+    ...options,
+    maxKashidaWidth: HEADING_MAX_KASHIDA_WIDTH,
+  };
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const pending = new Set<Element>();
@@ -34,8 +40,20 @@ export function startSiteJustifier(doc: Document, settings: SiteSettings): SiteJ
   function take(els: HTMLElement[]): void {
     const fresh = els.filter((el) => !controllers.has(el));
     if (fresh.length === 0) return;
-    const ctrls = justifyAll(fresh, options);
-    fresh.forEach((el, i) => controllers.set(el, ctrls[i]!));
+    const headings: HTMLElement[] = [];
+    const body: HTMLElement[] = [];
+    for (const el of fresh) {
+      if (isHeading(el)) headings.push(el);
+      else body.push(el);
+    }
+    if (body.length > 0) {
+      const ctrls = justifyAll(body, options);
+      body.forEach((el, i) => controllers.set(el, ctrls[i]!));
+    }
+    if (headings.length > 0) {
+      const ctrls = justifyAll(headings, headingOptions);
+      headings.forEach((el, i) => controllers.set(el, ctrls[i]!));
+    }
   }
 
   /** The justified paragraph `node` belongs to, if any: its changes are the library's own. */

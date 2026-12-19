@@ -5,8 +5,12 @@
  * the start of the line), and holds nothing but inline text the library can rebuild.
  */
 
-/** Tags that hold running text; a candidate must also be a leaf block (see isLeafBlock). */
-export const CANDIDATE_SELECTOR = 'p, li, blockquote, dd, figcaption, div, td';
+/** Tags that hold running text or headings; a candidate must also be a leaf block (see isLeafBlock). */
+export const CANDIDATE_SELECTOR = 'p, li, blockquote, dd, figcaption, div, td, h1';
+
+export function isHeading(el: Element): boolean {
+  return el.tagName.toUpperCase() === 'H1';
+}
 
 /** Never touched: editable text, code, interface chrome, and the library's own output. */
 const EXCLUDED_ANCESTORS = [
@@ -37,6 +41,8 @@ const LETTER_RE = /\p{L}/gu;
 
 /** Enough Arabic letters for a paragraph of two lines or more. */
 export const MIN_ARABIC_LETTERS = 60;
+/** Enough Arabic letters for a multi-word heading that may wrap. */
+export const MIN_HEADING_ARABIC_LETTERS = 15;
 /** Share of the letters that must be Arabic. */
 export const MIN_ARABIC_SHARE = 0.6;
 
@@ -46,9 +52,9 @@ export interface CandidateOptions {
 }
 
 /** Cheap text test, run before any style is read. */
-export function isArabicRunningText(text: string): boolean {
+export function isArabicRunningText(text: string, minLetters = MIN_ARABIC_LETTERS): boolean {
   const arabic = text.match(ARABIC_LETTER_RE)?.length ?? 0;
-  if (arabic < MIN_ARABIC_LETTERS) return false;
+  if (arabic < minLetters) return false;
   const letters = text.match(LETTER_RE)?.length ?? 0;
   return arabic / letters >= MIN_ARABIC_SHARE;
 }
@@ -97,12 +103,19 @@ function besideFloat(el: HTMLElement): boolean {
 }
 
 export function isCandidate(el: HTMLElement, options: CandidateOptions): boolean {
-  if (!isArabicRunningText(el.textContent ?? '')) return false;
+  const heading = isHeading(el);
+  const minLetters = heading ? MIN_HEADING_ARABIC_LETTERS : MIN_ARABIC_LETTERS;
+  if (!isArabicRunningText(el.textContent ?? '', minLetters)) return false;
   if (el.closest(EXCLUDED_ANCESTORS)) return false;
   const style = getComputedStyle(el);
   if (style.display !== 'block' && style.display !== 'list-item') return false;
   if (!alignmentQualifies(style, options)) return false;
-  return isLeafBlock(el) && !besideFloat(el);
+  if (!isLeafBlock(el)) return false;
+  if (heading) {
+    const lh = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2 || 16;
+    if (el.getBoundingClientRect().height < lh * 1.5) return false;
+  }
+  return !besideFloat(el);
 }
 
 /** Candidates in `root` (itself included), in document order. */

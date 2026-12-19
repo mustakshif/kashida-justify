@@ -936,10 +936,10 @@ export function layoutParagraph(
       const fullLineW = baseWordsW + (prefGap[j - 1]! - prefGap[i]!) - hangStart;
 
       // Soft-wrap invariant: multi-word lines must fit within targetWidth - 0.5 once their
-      // spaces are compressed as far as allowed. The bound with the widest possible end hang
-      // and the tightest spaces only grows with j (a word adds more than its gap can give
-      // up), so past it no line fits.
-      if (wordCount > 1 && fullLineW - maxHangEnd - gaps * shrinkPerGap > targetWidth - 0.5) {
+      // spaces are compressed as far as allowed (last lines may sit up to targetWidth + 0.5).
+      // The bound with the widest possible end hang and the tightest spaces only grows with j
+      // (a word adds more than its gap can give up), so past it no line fits.
+      if (wordCount > 1 && fullLineW - maxHangEnd - gaps * shrinkPerGap > targetWidth + 0.5) {
         break;
       }
 
@@ -949,10 +949,15 @@ export function layoutParagraph(
       // Only a justified line reaches the end edge
       const hangEnd = isLastLine ? 0 : hangEndOf(j - 1);
       const baseLineW = fullLineW - hangEnd;
-      // Too wide at natural spacing: only a justified line may tighten its spaces to fit
+      // Too wide at natural spacing: only a justified line may tighten its spaces to fit;
+      // a last/single line gets +0.5px tolerance so shrink-to-fit boxes never split into 2 lines.
       const overflow = baseLineW - (targetWidth - COMPRESS_MARGIN);
       const compressed = wordCount > 1 && baseLineW > targetWidth - 0.5;
-      if (compressed && (isLastLine || overflow > gaps * shrinkPerGap)) {
+      if (
+        isLastLine
+          ? wordCount > 1 && baseLineW > targetWidth + 0.5
+          : compressed && overflow > gaps * shrinkPerGap
+      ) {
         if (forcedBreak) break;
         continue;
       }

@@ -1,4 +1,4 @@
-import { justifyAll, relayoutAll, type JustifyController, type JustifyOptions } from '../src/index';
+import { justify, justifyAll, relayoutAll, type JustifyController, type JustifyOptions } from '../src/index';
 
 type Rhythm = 'compact' | 'expansive';
 
@@ -145,7 +145,8 @@ const MEASURE_MAX = 620;
 
 const root = document.documentElement;
 // The title follows the same alignment as the body
-const paragraphs = [...document.querySelectorAll<HTMLElement>('.title h1, .ar')];
+const titleEl = document.querySelector<HTMLElement>('.title h1')!;
+const bodyParagraphs = [...document.querySelectorAll<HTMLElement>('.ar')];
 const body = document.getElementById('body')!;
 const pairingBtns = [...document.querySelectorAll<HTMLButtonElement>('[data-pairing]')];
 const hangingBtn = document.getElementById('hanging') as HTMLButtonElement;
@@ -173,13 +174,17 @@ const state = {
 let controllers: JustifyController[] = [];
 let mountToken = 0;
 
-function options(): JustifyOptions {
+function options(isTitle = false): JustifyOptions {
   return {
     stretchStyle: state.rhythm,
     hangingPunctuation: state.hanging,
     alternateFeatures: state.pairing.alternates,
     maxAlternatesPerLine: state.pairing.alternates ? 1 : undefined,
-    ...(state.pairing.tatweel === false ? { maxKashidaWidth: 0, maxTatweelsPerWord: 0 } : {}),
+    ...(state.pairing.tatweel === false
+      ? { maxKashidaWidth: 0, maxTatweelsPerWord: 0 }
+      : isTitle
+        ? { maxKashidaWidth: 2.5 }
+        : {}),
     // Width changes go through the library's own resize handling; this marks when its
     // relayout ends, so the page can time it (below)
     onLayout: () => {
@@ -204,7 +209,7 @@ async function mount(): Promise<void> {
     // Offline or blocked fonts: justify against whatever face renders
   }
   if (token !== mountToken || state.native) return;
-  controllers = justifyAll(paragraphs, options());
+  controllers = [justify(titleEl, options(true)), ...justifyAll(bodyParagraphs, options(false))];
   timed(() => relayoutAll(controllers));
   readLiveAlternates();
 }
@@ -719,21 +724,21 @@ const STACK_FOOT = 24; // kept clear at the bottom of the window
 let stackQueued = false;
 function stackNotes(): void {
   stackQueued = false;
-  for (const r of runs) r.style.removeProperty('--run-h'), r.style.removeProperty('--run-pull');
   if (!matchMedia('(min-width: 901px)').matches) {
+    for (const r of runs) r.style.removeProperty('--run-h'), r.style.removeProperty('--run-pull');
     for (const n of runNotes) n.style.removeProperty('--stick-top');
     return;
   }
-  // Measured with the runs at their own height: a run's top is its note's place at rest
   const y = scrollY;
   const head = parseFloat(getComputedStyle(titleRule).top) + 24; // under the title rule
   const end =
-    colophonRule.getBoundingClientRect().top + y - parseFloat(getComputedStyle(titleRule).marginBottom);
+    colophon.getBoundingClientRect().top + y - parseFloat(getComputedStyle(titleRule).marginBottom);
   const sized = runs.map((r, i) => {
     const n = runNotes[i]!;
     // The number sits above the title, out of flow: count it in the note's height
     const lift = n.getBoundingClientRect().top - n.querySelector('.note-no')!.getBoundingClientRect().top;
-    return { r, n, lift, top: r.getBoundingClientRect().top + y, box: r.offsetHeight, tall: n.offsetHeight + lift };
+    const box = n.offsetHeight;
+    return { r, n, lift, top: r.getBoundingClientRect().top + y, box, tall: box + lift };
   });
   const total = sized.reduce((a, s) => a + s.tall, 0) + STACK_GAP * (sized.length - 1);
   const over = Math.max(0, total - (innerHeight - head - STACK_FOOT));
@@ -783,7 +788,7 @@ for (const btn of modeBtns) {
     if (state.native) {
       if (!wasNative) void mount();
     } else if (wasNative) void mount();
-    else timed(() => controllers.forEach((c) => c.update(options())));
+    else timed(() => controllers.forEach((c, i) => c.update(options(i === 0))));
     if (state.native) timed(() => {});
     renderCode();
   });
@@ -827,7 +832,7 @@ document.addEventListener('keydown', (e) => {
 hangingBtn.addEventListener('click', () => {
   state.hanging = !state.hanging;
   hangingBtn.setAttribute('aria-checked', String(state.hanging));
-  timed(() => controllers.forEach((c) => c.update(options())));
+  timed(() => controllers.forEach((c, i) => c.update(options(i === 0))));
   renderCode();
 });
 

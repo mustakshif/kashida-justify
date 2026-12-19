@@ -1,3 +1,6 @@
+/** Default priority-ordered OpenType alternate tags tried when `alternates` is enabled. */
+export const DEFAULT_ALTERNATE_FEATURES = ['jalt', 'cswh', 'swsh'] as const;
+
 /** Per-site settings, kept in `storage.local` under `sites`, keyed by origin. */
 export interface SiteSettings {
   /** 'c-dom' keeps selection and copying clean; 'single-dom' is lighter. */
@@ -6,6 +9,8 @@ export interface SiteSettings {
   stretchStyle: 'compact' | 'expansive';
   /** Hang edge punctuation past the margins, as the library does by default. */
   hangingPunctuation: boolean;
+  /** Enable calligraphic alternates (jalt, cswh, swsh) where the font widens a word. */
+  alternates?: boolean;
   /** Also take over paragraphs the site sets flush right, not only justified ones. */
   includeStart: boolean;
 }
@@ -16,6 +21,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   mode: 'c-dom',
   stretchStyle: 'compact',
   hangingPunctuation: true,
+  alternates: false,
   includeStart: false,
 };
 

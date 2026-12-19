@@ -16,6 +16,11 @@ test('the extension takes over justified Arabic paragraphs only, follows the pag
       const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
       document.body.innerHTML = `
         <main dir="rtl" style="width:420px;font:18px/1.9 serif">
+          <h1 id="heading" style="text-align:justify;font-size:28px">تأملات في حكاية التراث العربي الشعبي الأصيل</h1>
+          <h1 id="singleLineHeading" style="text-align:justify;font-size:18px">ضبط السطر بالكشيدة العربية</h1>
+          <h1 id="shortHeading" style="text-align:justify;font-size:28px">الأخبار اليوم</h1>
+          <h1 id="centeredHeading" style="text-align:center;font-size:28px">تأملات في حكاية التراث العربي الشعبي الأصيل</h1>
+          <h2 id="subHeading" style="text-align:justify;font-size:28px">تأملات في حكاية التراث العربي الشعبي الأصيل</h2>
           <p id="justified" style="text-align:justify">${ar}</p>
           <p id="right" style="text-align:right">${ar}</p>
           <p id="short" style="text-align:justify">نص قصير</p>
@@ -72,21 +77,25 @@ test('the extension takes over justified Arabic paragraphs only, follows the pag
       });
 
       document.getElementById('right')!.scrollIntoView();
-      const withStart = startSiteJustifier(document, { mode: 'single-dom', stretchStyle: 'expansive', hangingPunctuation: false, includeStart: true });
+      const withStart = startSiteJustifier(document, { mode: 'single-dom', stretchStyle: 'expansive', hangingPunctuation: false, alternates: true, includeStart: true });
       await wait(50);
       // Single-DOM rewrites the paragraph in place
       const startTaken = document.getElementById('right')!.innerHTML !== before.get('right');
+      const centeredTaken = document.getElementById('centeredHeading')!.innerHTML !== before.get('centeredHeading');
       withStart.stop();
-      return { initial, later, afterRemove, restored, startTaken };
+      const startRestored = document.getElementById('right')!.innerHTML === before.get('right');
+      return { initial, later, afterRemove, restored, startTaken, centeredTaken, startRestored };
     },
     { justifierPath: `/@fs${process.cwd()}/extension/src/site-justifier.ts`, ar: AR }
   );
 
-  expect(r.initial.taken).toEqual(['cleared', 'inline', 'inner1', 'inner2', 'justified']);
-  expect(r.initial.count).toBe(5);
-  expect(r.later.taken).toEqual(['added', 'cleared', 'growing', 'inline', 'inner1', 'inner2', 'justified']);
-  expect(r.later.count).toBe(7);
-  expect(r.afterRemove).toBe(6);
+  expect(r.initial.taken).toEqual(['cleared', 'heading', 'inline', 'inner1', 'inner2', 'justified']);
+  expect(r.initial.count).toBe(6);
+  expect(r.later.taken).toEqual(['added', 'cleared', 'growing', 'heading', 'inline', 'inner1', 'inner2', 'justified']);
+  expect(r.later.count).toBe(8);
+  expect(r.afterRemove).toBe(7);
   expect(r.restored).toBe(true);
   expect(r.startTaken).toBe(true);
+  expect(r.centeredTaken).toBe(false);
+  expect(r.startRestored).toBe(true);
 });

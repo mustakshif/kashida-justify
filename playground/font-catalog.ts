@@ -49,6 +49,12 @@ export const FONT_CATALOG: FontSource[] = [
     cssFamily: '"Geeza Pro", "Noto Naskh Arabic", "Amiri", sans-serif',
   },
   {
+    key: 'system-sans',
+    label: 'System sans (system-ui / sans-serif)',
+    group: 'system',
+    cssFamily: 'system-ui, -apple-system, sans-serif',
+  },
+  {
     ...web('amiri', 'Amiri (classical Naskh · built-in curved kashida)', 'amiri/Amiri-Regular.ttf', 'serif', false),
     cssFamily: '"Amiri", "Geeza Pro", serif',
   },
