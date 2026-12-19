@@ -13,10 +13,11 @@ const tatweel = (deltaWidth: number, penalty: number): StretchOption => ({
   penalty,
   renderVisual: (w) => w,
 });
-const alternate = (deltaWidth: number, penalty: number): StretchOption => ({
+const alternate = (deltaWidth: number, penalty: number, featureTag?: string): StretchOption => ({
   deltaWidth,
   penalty,
   quotaGroup: 'alternate',
+  ...(featureTag ? { featureTag } : {}),
   renderVisual: (w) => w,
 });
 const word = (raw: string, options: StretchOption[]): PreparedWord => ({
@@ -93,6 +94,113 @@ describe('feature alternate allocation', () => {
     expect(alternateWords(selectedOptions)).toEqual([2]);
     expect(selectedOptions[4]?.quotaGroup).not.toBe('alternate');
   });
+
+  it('allows multiple alternates per line by default when slack is wide', () => {
+    const words = Array.from({ length: 4 }, (_, i) => word(`w${i}`, [alternate(10, 1.8, 'jalt')]));
+    const { selectedOptions, addedWidth, optionPenaltySum } = allocateLineOptions(words, 45);
+    expect(alternateWords(selectedOptions)).toEqual([0, 1, 2, 3]);
+    expect(addedWidth).toBe(40);
+    // 4 * 1.8 + (0.8 + 2.4 + 4.8) + 3 * 2.0 = 7.2 + 8.0 + 6.0 = 21.2
+    expect(optionPenaltySum).toBeCloseTo(21.2, 10);
+  });
+
+  it('escalates jalt gently and decorative alternates more steeply against Tatweel', () => {
+    // Non-adjacent words isolate repeat escalation from ALT_ADJACENT_PENALTY.
+    // 2nd jalt costs 1.8 + 0.8 = 2.6 < Tatweel 3.0 -> picks two jalt alternates
+    const jaltWords = [
+      word('a', [tatweel(10, 3.0), alternate(10, 1.8, 'jalt')]),
+      word('mid', []),
+      word('b', [tatweel(10, 3.0), alternate(10, 1.8, 'jalt')]),
+    ];
+    const jaltRes = allocateLineOptions(jaltWords, 25);
+    expect(alternateWords(jaltRes.selectedOptions)).toEqual([0, 2]);
+
+    // 3rd jalt costs 1.8 + 2.4 = 4.2 > Tatweel 3.5 -> picks two jalt alternates and one Tatweel
+    const threeJaltWords = [
+      word('a', [tatweel(10, 3.5), alternate(10, 1.8, 'jalt')]),
+      word('m1', []),
+      word('b', [tatweel(10, 3.5), alternate(10, 1.8, 'jalt')]),
+      word('m2', []),
+      word('c', [tatweel(10, 3.5), alternate(10, 1.8, 'jalt')]),
+    ];
+    const threeJaltRes = allocateLineOptions(threeJaltWords, 35);
+    expect(alternateWords(threeJaltRes.selectedOptions)).toEqual([2, 4]);
+    expect(threeJaltRes.selectedOptions[0]?.deltaWidth).toBe(10);
+    expect(threeJaltRes.selectedOptions[0]?.quotaGroup).toBeUndefined();
+
+    // 2nd cswh costs 1.8 + 2.2 = 4.0 > Tatweel 3.0 -> picks one cswh (line end) and one Tatweel
+    const decoWords = [
+      word('a', [tatweel(10, 3.0), alternate(10, 1.8, 'cswh')]),
+      word('mid', []),
+      word('b', [tatweel(10, 3.0), alternate(10, 1.8, 'cswh')]),
+    ];
+    const decoRes = allocateLineOptions(decoWords, 25);
+    expect(alternateWords(decoRes.selectedOptions)).toEqual([2]);
+    expect(decoRes.selectedOptions[0]?.deltaWidth).toBe(10);
+    expect(decoRes.selectedOptions[0]?.quotaGroup).toBeUndefined();
+  });
+
+  it('computes order-independent repeat surcharge for mixed jalt/cswh and updates on trade-up', () => {
+    // Two jalt (0.8) + two cswh (2.2) + three adjacent alt pairs (3 * 2.0) = 9.0 surcharge
+    const orderA = [
+      word('a', [alternate(10, 1.8, 'jalt')]),
+      word('b', [alternate(10, 1.8, 'cswh')]),
+      word('c', [alternate(10, 1.8, 'jalt')]),
+      word('d', [alternate(10, 1.8, 'cswh')]),
+    ];
+    const orderB = [orderA[1]!, orderA[3]!, orderA[0]!, orderA[2]!];
+    const resA = allocateLineOptions(orderA, 50);
+    const resB = allocateLineOptions(orderB, 50);
+    expect(resA.optionPenaltySum).toBeCloseTo(4 * 1.8 + 0.8 + 2.2 + 3 * 2.0, 10);
+    expect(resB.optionPenaltySum).toBeCloseTo(resA.optionPenaltySum, 10);
+
+    // Word a trades its cswh (delta 5, pen 0.5) for a wider Tatweel (delta 9, pen 0.6),
+    // releasing both repeat and adjacent surcharges so word b's cswh is charged at base 1.8
+    const tradeWords = [
+      word('a', [alternate(5, 0.5, 'cswh'), tatweel(9, 0.6)]),
+      word('b', [alternate(6, 1.8, 'cswh')]),
+      word('c', []),
+    ];
+    const tradeRes = allocateLineOptions(tradeWords, 100);
+    expect(tradeRes.selectedOptions[0]?.quotaGroup).toBeUndefined();
+    expect(tradeRes.selectedOptions[0]?.deltaWidth).toBe(9);
+    expect(alternateWords(tradeRes.selectedOptions)).toEqual([1]);
+    expect(tradeRes.optionPenaltySum).toBeCloseTo(0.6 + 1.8, 10);
+  });
+
+  it('spaces alternates apart in compact mode instead of packing them at the line end', () => {
+    const words = Array.from({ length: 4 }, (_, i) => word(`w${i}`, [alternate(10, 1.8, 'jalt')]));
+    const { selectedOptions } = allocateLineOptions(words, 25, Infinity, 0);
+    // Line end (3) goes first at half price; next pick skips adjacent (2) and chooses (1)
+    expect(alternateWords(selectedOptions)).toEqual([1, 3]);
+  });
+
+  it('avoids piling 3+ alternates on a single line in compact mode when splitting is available', () => {
+    const words: PreparedWord[] = Array.from({ length: 8 }, (_, i) => ({
+      raw: `w${i}`,
+      isArabic: true,
+      baseWidth: 40,
+      options: [alternate(12, 1.8, 'jalt')],
+    }));
+    // 2-line width where 4+4 fits cleanly without forcing 5+3
+    const prepared = { words, spaceWidth: 5, styleSignature: 'anti-cluster' };
+    const lines = layoutParagraph(prepared, 235, { stretchStyle: 'compact' });
+    expect(lines.length).toBe(2);
+    for (const line of lines) {
+      expect(alternateWords(line.selectedOptions).length).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('only reserves the final quota slot for the last word when maxAlternatesPerLine > 1', () => {
+    const words = [
+      word('a', [alternate(10, 0.5, 'jalt')]), // cheap interior word
+      word('b', [alternate(10, 1.5, 'jalt')]), // interior word
+      word('c', [alternate(10, 1.8, 'jalt')]), // last word
+    ];
+    // With quota 2 and slack for 2 alternates: slot 1 goes to cheap 'a', slot 2 is reserved for last 'c'
+    const { selectedOptions } = allocateLineOptions(words, 22, 2);
+    expect(alternateWords(selectedOptions)).toEqual([0, 2]);
+  });
 });
 
 describe('line-end alternate staggering across consecutive lines', () => {
@@ -108,29 +216,31 @@ describe('line-end alternate staggering across consecutive lines', () => {
     const prepared = { words, spaceWidth: 5, styleSignature: 'stagger' };
 
     for (const stretchStyle of ['compact', 'expansive'] as const) {
-      const lines = layoutParagraph(prepared, 230, {
-        stretchStyle,
-        maxAlternatesPerLine: 1,
-      });
-      const justified = lines.filter((l) => !l.isLastLine);
-      expect(justified.length).toBeGreaterThanOrEqual(4);
+      for (const m of [1, undefined] as const) {
+        const lines = layoutParagraph(prepared, 230, {
+          stretchStyle,
+          ...(m !== undefined ? { maxAlternatesPerLine: m } : {}),
+        });
+        const justified = lines.filter((l) => !l.isLastLine);
+        expect(justified.length).toBeGreaterThanOrEqual(4);
 
-      const usedEndAlt = justified.map(
-        (l) => l.selectedOptions[l.selectedOptions.length - 1]?.quotaGroup === 'alternate'
-      );
-      const anyAltUsed = justified.some((l) =>
-        l.selectedOptions.some((o) => o?.quotaGroup === 'alternate')
-      );
-      expect(anyAltUsed).toBe(true);
-
-      for (let m = 1; m < usedEndAlt.length; m++) {
-        expect(usedEndAlt[m - 1] && usedEndAlt[m]).toBe(false);
-      }
-      for (const l of justified) {
-        const gaps = Math.max(0, l.words.length - 1);
-        expect(l.stretchedLineWidth + gaps * Math.min(0, l.extraWordSpacing)).toBeLessThanOrEqual(
-          230 - 0.5 + 1e-6
+        const usedEndAlt = justified.map(
+          (l) => l.selectedOptions[l.selectedOptions.length - 1]?.quotaGroup === 'alternate'
         );
+        const anyAltUsed = justified.some((l) =>
+          l.selectedOptions.some((o) => o?.quotaGroup === 'alternate')
+        );
+        expect(anyAltUsed).toBe(true);
+
+        for (let k = 1; k < usedEndAlt.length; k++) {
+          expect(usedEndAlt[k - 1] && usedEndAlt[k]).toBe(false);
+        }
+        for (const l of justified) {
+          const gaps = Math.max(0, l.words.length - 1);
+          expect(l.stretchedLineWidth + gaps * Math.min(0, l.extraWordSpacing)).toBeLessThanOrEqual(
+            230 - 0.5 + 1e-6
+          );
+        }
       }
     }
   });

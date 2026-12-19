@@ -33,7 +33,7 @@ Modern browsers lack native `text-justify: kashida`, so `text-align: justify` on
 - **Orthographic Naskh Slot Rules**: Respects Arabic cursive joining rules, protects mandatory *Lam–Alef* (`لا`) ligatures and leading `ال`, places `U+0640` strictly after combining diacritics (*Tashkeel*), and caps per-word elongation by `em` width (`maxKashidaWidth`) so narrow- and wide-Tatweel fonts stretch consistently.
 - **DOM-Clean `C-DOM` Rendering**: Separates the visual layer (`aria-hidden="true"`, `inert`) from a transparent, pure-inline interactive layer (`color: transparent`, `margin-inline-end` spacers). Text selection, clipboard copy, `Ctrl+F`/`Cmd+F` search, screen-reader flow, and rich inline elements (`<a>`, `<strong>`, `<code>`, `<br>`, atomic nodes) remain intact. Automatically falls back to `single-dom` (with `copy`/`dragstart` Tatweel stripping) for `line-clamp` containers.
 - **Clip-Aware Hanging Punctuation**: Optically hangs stops, commas, colons, and outer quotes/brackets past the measure edges (`hangingPunctuation: true` by default), clamped to the nearest clipping ancestor or viewport so nothing is clipped or triggers scrollbars.
-- **Explicit OpenType Alternates**: Optionally pass `alternateFeatures` (e.g. `['jalt', 'cswh', 'salt']`) to test per-word calligraphic alternates with a line-end priority quota (`maxAlternatesPerLine`). Never sniffs or guesses unlisted font features.
+- **Explicit OpenType Alternates**: Optionally pass `alternateFeatures` (e.g. `['jalt', 'cswh', 'salt']`) to test per-word calligraphic alternates balanced against Kashida via escalating per-line repeat penalties (or capped explicitly with `maxAlternatesPerLine`). Never sniffs or guesses unlisted font features.
 - **Dual-Channel Text Measurement**: Uses an offscreen 2D Canvas fast path for standard styles and automatically switches to a `contain: layout style paint` DOM sandbox when OpenType features, variable axes, or cross-engine WebKit calibration require it.
 - **Batched & Lazy Scheduling**: Shared `ResizeObserver` + `IntersectionObserver` (`lazy: true`), three-phase read/measure/commit batching, deferred interactive-layer updates during live resizes, and SSR-safe module imports.
 
@@ -62,7 +62,7 @@ Available `data-kashida-*` attributes:
 - `data-kashida-max-space-ratio`: number (default `"1.22"`)
 - `data-kashida-min-space-ratio`: number (default `"0.88"`)
 - `data-kashida-alternates`: comma- or space-separated OpenType tags (e.g. `"jalt cswh"`)
-- `data-kashida-max-alternates`: integer per line (default `"1"`)
+- `data-kashida-max-alternates`: integer cap per line (default unlimited; balanced via escalating repeat penalties)
 - `data-kashida-lazy`: `"true"` | `"false"`
 
 *(When imported via bundler, `import { autoJustify } from 'kashida-justify/auto'` exposes programmatic control over selector scanning and `MutationObserver` updates.)*
@@ -138,7 +138,7 @@ import {
 | `maxGentleSpaceRatio` | `number` | `1.22` | Space multiplier threshold before cubic badness penalties apply (only lines with nothing left to elongate widen their spaces). |
 | `minSpaceRatio` | `number` | `0.88` | Narrowest an inter-word space may become. Up to 12% of each space is given up nearly free, so the kashida remainder tightens spaces instead of widening them. Lower values (e.g. `0.5`) also fit extra words by tighter spaces, for denser setting with less kashida; `1` disables compression. |
 | `alternateFeatures` | `string \| string[]` | `undefined` | Explicit OpenType feature tags (e.g. `['jalt', 'cswh']`) to try per word. |
-| `maxAlternatesPerLine` | `number` | `1` | Maximum words per line allowed to use an `alternateFeatures` variant. |
+| `maxAlternatesPerLine` | `number` | `Infinity` | Maximum words per line allowed to use an `alternateFeatures` variant. Defaults to unlimited, balanced against Kashida via escalating per-line repeat penalties (`jalt` gentle, stylistic/swash steeper). |
 | `observeResize` | `boolean` | `true` | Attach shared `ResizeObserver` to re-layout on width changes. |
 | `lazy` | `boolean` | `false` | Defer measurement/layout for paragraphs outside ±1 viewport height. |
 | `onLayout` | `(lines: LineLayout[]) => void` | `undefined` | Callback invoked after each layout pass. |

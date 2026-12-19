@@ -179,7 +179,6 @@ function options(isTitle = false): JustifyOptions {
     stretchStyle: state.rhythm,
     hangingPunctuation: state.hanging,
     alternateFeatures: state.pairing.alternates,
-    maxAlternatesPerLine: state.pairing.alternates ? 1 : undefined,
     ...(state.pairing.tatweel === false
       ? { maxKashidaWidth: 0, maxTatweelsPerWord: 0 }
       : isTitle

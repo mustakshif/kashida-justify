@@ -9,7 +9,7 @@ const SAMPLE =
 test.describe('batched and lazy layout', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await page.waitForSelector('#cDomTarget [data-kashida-visual]');
+    await page.waitForSelector('#justifyTarget [data-kashida-visual]');
   });
 
   test('justifyAll and resizes lay out every paragraph in one frame, matching the DOM', async ({

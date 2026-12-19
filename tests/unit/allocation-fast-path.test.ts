@@ -75,10 +75,13 @@ function randomWordWithSingleAlt(k: number): PreparedWord {
   if (rand() < 0.45) {
     const altD = rand() * 25;
     const altPen = rand() < 0.1 ? -0.2 : rand() * 5;
+    const tagRoll = rand();
+    const featureTag = tagRoll < 0.33 ? 'jalt' : tagRoll < 0.66 ? 'cswh' : undefined;
     options.push({
       deltaWidth: altD,
       penalty: altPen,
       quotaGroup: 'alternate',
+      ...(featureTag ? { featureTag } : {}),
       renderVisual: (w) => w,
     });
   }
@@ -93,7 +96,8 @@ describe('single-alternate-line allocation fast path', () => {
         randomWordWithSingleAlt(k)
       );
       const slack = rand() * 120;
-      const quota = (c % 2) + 1;
+      const quotas = [0, 1, 2, 3, Infinity];
+      const quota = quotas[c % quotas.length]!;
       const adjacent = c % 3 === 0 ? 0 : rand() * 6;
       const forbidLast = c % 2 === 1;
       const fast = allocateSingleAltLineOptions(words, slack, quota, adjacent, forbidLast);

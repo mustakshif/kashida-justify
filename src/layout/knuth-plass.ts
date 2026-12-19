@@ -60,9 +60,79 @@ const CONSECUTIVE_END_ALT_DEMERIT = 16;
  * still prefer the line end while consecutive lines stagger into the interior.
  */
 const STAGGER_ALT_COST = 0.1;
+/**
+ * Superlinear per-line repeat surcharge for justification alternates (`jalt`):
+ * the 2nd `jalt` stays gentle (+0.8, still ahead of 2-unit tier-1 Tatweel +3.0),
+ * while the 3rd+ steepens by multiples of +2.4 so heavy lines share slack with
+ * Kashida and Knuth-Plass prefers splitting 3+0 into 2+1 across neighbouring lines.
+ */
+const JALT_SECOND_PENALTY = 0.8;
+const JALT_EXTRA_PENALTY = 2.4;
+/**
+ * Superlinear per-line repeat surcharge for decorative/stylistic alternates (`cswh`,
+ * `swsh`, `salt`, `ssXX`, or untagged alternates): the 2nd costs +2.2 (balanced against
+ * Tatweel), while the 3rd+ steepens by multiples of +5.5 to avoid piling on one line.
+ */
+const DECO_SECOND_PENALTY = 2.2;
+const DECO_EXTRA_PENALTY = 5.5;
+/**
+ * Penalty per adjacent pair of words that both use an alternate, active in both
+ * `compact` and `expansive` modes so `compact` tie-breaking does not pack alternates
+ * back-to-back at the left edge of the RTL line.
+ */
+const ALT_ADJACENT_PENALTY = 2.0;
 
 const isAlternate = (o: StretchOption | null | undefined): boolean =>
   o?.quotaGroup === 'alternate';
+
+const isJaltAlternate = (o: StretchOption): boolean => o.featureTag === 'jalt';
+
+function repeatAltStep(isJalt: boolean, existingCount: number): number {
+  if (existingCount <= 0) return 0;
+  if (existingCount === 1) return isJalt ? JALT_SECOND_PENALTY : DECO_SECOND_PENALTY;
+  return (existingCount - 1) * (isJalt ? JALT_EXTRA_PENALTY : DECO_EXTRA_PENALTY);
+}
+
+function repeatAltTotal(isJalt: boolean, count: number): number {
+  if (count <= 1) return 0;
+  const second = isJalt ? JALT_SECOND_PENALTY : DECO_SECOND_PENALTY;
+  if (count === 2) return second;
+  const extra = isJalt ? JALT_EXTRA_PENALTY : DECO_EXTRA_PENALTY;
+  return second + (extra * (count - 1) * (count - 2)) / 2;
+}
+
+/**
+ * Marginal change in the order-independent superlinear repeat surcharge when a word
+ * moves from `cur` to `next`.
+ */
+function repeatAltDelta(
+  cur: StretchOption | null | undefined,
+  next: StretchOption,
+  jaltCount: number,
+  decoCount: number
+): number {
+  const wasAlt = isAlternate(cur);
+  const nowAlt = isAlternate(next);
+  if (!wasAlt && !nowAlt) return 0;
+  const wasJalt = wasAlt && isJaltAlternate(cur!);
+  const nowJalt = nowAlt && isJaltAlternate(next);
+  if (wasAlt && nowAlt && wasJalt === nowJalt) return 0;
+  let delta = 0;
+  if (wasAlt) {
+    delta -= repeatAltStep(wasJalt, (wasJalt ? jaltCount : decoCount) - 1);
+  }
+  if (nowAlt) {
+    delta += repeatAltStep(nowJalt, nowJalt ? jaltCount : decoCount);
+  }
+  return delta;
+}
+
+function altNeighbours(selected: ArrayLike<StretchOption | null | undefined>, i: number): number {
+  return (
+    (i > 0 && isAlternate(selected[i - 1]) ? 1 : 0) +
+    (i + 1 < selected.length && isAlternate(selected[i + 1]) ? 1 : 0)
+  );
+}
 
 /**
  * Distributes available line slack across eligible word-internal StretchOptions
@@ -71,10 +141,15 @@ const isAlternate = (o: StretchOption | null | undefined): boolean =>
  * Greedy by marginal penalty: each step moves one word from its current option to any
  * wider option (one option per word, so a feature alternate never stacks with U+0640).
  * Feature-alternate rules:
- * - at most `maxAlternatesPerLine` words use one at a time (counted from current choices,
- *   so a word that trades its alternate for a wider Tatweel frees the slot);
- * - the line's last word (left edge of the RTL line) has priority: while its alternate
- *   option still fits, no other word may claim the quota, and its step costs half.
+ * - at most `maxAlternatesPerLine` (default `Infinity`) words use one at a time (counted from
+ *   current choices, so a word that trades its alternate for a wider Tatweel frees the slot);
+ * - superlinear per-line repeat penalties balance alternates against Tatweels and discourage
+ *   piling 3+ onto one line (`jalt` stays gentler than decorative/stylistic alternates);
+ * - adjacent pairs of words using alternates incur `ALT_ADJACENT_PENALTY` in both `compact`
+ *   and `expansive` modes so alternates space out along the line;
+ * - the line's last word (left edge of the RTL line) has priority: when only the final quota
+ *   slot remains and its alternate option still fits, no other word may claim it, and its step
+ *   costs half.
  * On equal scores, prefers words closer to the left end of the RTL line and smaller steps.
  * `adjacentPenalty` is charged once per pair of neighbouring words that both stretch: it is
  * added to the step that starts the second one and counted in `optionPenaltySum`.
@@ -82,7 +157,7 @@ const isAlternate = (o: StretchOption | null | undefined): boolean =>
 export function allocateLineOptions(
   lineWords: PreparedWord[],
   slack: number,
-  maxAlternatesPerLine = 1,
+  maxAlternatesPerLine = Infinity,
   adjacentPenalty = 0,
   forbidLastAlternate = false
 ): LineAllocationResult {
@@ -107,15 +182,18 @@ export function allocateLineOptions(
   }
   const lastHasAlternate = !forbidLastAlternate && hasAlternate !== null && hasAlternate[last]!;
   let alternatesUsed = 0;
+  let jaltCount = 0;
+  let decoCount = 0;
 
   while (true) {
-    // Does the last word still have an unclaimed alternate option that would fit?
+    // Does the last word still have the final remaining quota slot that would fit?
     const lastCur = selectedOptions[last]!;
     const lastCurDelta = lastCur ? lastCur.deltaWidth : 0;
     const lastPending =
       lastHasAlternate &&
       !isAlternate(lastCur) &&
       alternatesUsed < maxAlternatesPerLine &&
+      alternatesUsed + 1 >= maxAlternatesPerLine &&
       lineWords[last]!.options.some(
         (o) =>
           isAlternate(o) &&
@@ -156,9 +234,15 @@ export function allocateLineOptions(
           nextPlainSeen = true;
         }
 
-        let stepPenalty = next.penalty - curPenalty;
+        let stepPenalty = next.penalty - curPenalty + repeatAltDelta(cur, next, jaltCount, decoCount);
         if (!cur && adjacentPenalty > 0) {
           stepPenalty += adjacentPenalty * stretchedNeighbours(selectedOptions, i);
+        }
+        if (isAlternate(cur) !== isAlternate(next)) {
+          const altAdj = altNeighbours(selectedOptions, i);
+          if (altAdj > 0) {
+            stepPenalty += (isAlternate(next) ? 1 : -1) * ALT_ADJACENT_PENALTY * altAdj;
+          }
         }
         const score =
           isAlternate(next) && i === last
@@ -179,8 +263,16 @@ export function allocateLineOptions(
     }
 
     if (bestWord === -1) break;
-    if (isAlternate(bestOpt) !== isAlternate(selectedOptions[bestWord])) {
-      alternatesUsed += isAlternate(bestOpt) ? 1 : -1;
+    const prevOpt = selectedOptions[bestWord];
+    if (isAlternate(prevOpt)) {
+      alternatesUsed--;
+      if (isJaltAlternate(prevOpt!)) jaltCount--;
+      else decoCount--;
+    }
+    if (isAlternate(bestOpt)) {
+      alternatesUsed++;
+      if (isJaltAlternate(bestOpt!)) jaltCount++;
+      else decoCount++;
     }
     selectedOptions[bestWord] = bestOpt;
     selectedIndex[bestWord] = bestIndex;
@@ -193,7 +285,11 @@ export function allocateLineOptions(
     if (!o) continue;
     optionPenaltySum += o.penalty;
     if (i > 0 && selectedOptions[i - 1]) optionPenaltySum += adjacentPenalty;
+    if (i > 0 && isAlternate(o) && isAlternate(selectedOptions[i - 1])) {
+      optionPenaltySum += ALT_ADJACENT_PENALTY;
+    }
   }
+  optionPenaltySum += repeatAltTotal(true, jaltCount) + repeatAltTotal(false, decoCount);
   return { selectedOptions, addedWidth, optionPenaltySum };
 }
 
@@ -421,7 +517,7 @@ function allocateSingleAltLine(
   start: number,
   end: number,
   slack: number,
-  maxAlternatesPerLine = 1,
+  maxAlternatesPerLine = Infinity,
   adjacentPenalty = 0,
   forbidLastAlternate = false
 ): void {
@@ -443,8 +539,15 @@ function allocateSingleAltLine(
   }
 
   let alternatesUsed = 0;
+  let jaltCount = 0;
+  let decoCount = 0;
   const checkLastPending = (): boolean => {
-    if (lastAlt < 0 || plainSel[last]! === lastAlt || alternatesUsed >= maxAlternatesPerLine) {
+    if (
+      lastAlt < 0 ||
+      plainSel[last]! === lastAlt ||
+      alternatesUsed >= maxAlternatesPerLine ||
+      alternatesUsed + 1 < maxAlternatesPerLine
+    ) {
       return false;
     }
     const lastOpts = words[start + last]!.options;
@@ -469,6 +572,11 @@ function allocateSingleAltLine(
           ((k > 0 && plainSel[k - 1]! >= 0 ? 1 : 0) +
             (k + 1 < len && plainSel[k + 1]! >= 0 ? 1 : 0))
         : 0;
+    const altAdj =
+      (k > 0 && plainSel[k - 1]! >= 0 && plainSel[k - 1]! === wordAltIdx[start + k - 1]! ? 1 : 0) +
+      (k + 1 < len && plainSel[k + 1]! >= 0 && plainSel[k + 1]! === wordAltIdx[start + k + 1]!
+        ? 1
+        : 0);
 
     let bestJ = -1;
     let bestJScore = Infinity;
@@ -493,7 +601,18 @@ function allocateSingleAltLine(
         nextPlainSeen = true;
       }
 
-      const stepPenalty = next.penalty - curPenalty + idleAdj;
+      const curOpt = cur >= 0 ? options[cur]! : null;
+      const isNextAlt = j === rawAltIdx;
+      const altAdjDelta =
+        isCurAlt !== isNextAlt && altAdj > 0
+          ? (isNextAlt ? 1 : -1) * ALT_ADJACENT_PENALTY * altAdj
+          : 0;
+      const stepPenalty =
+        next.penalty -
+        curPenalty +
+        repeatAltDelta(curOpt, next, jaltCount, decoCount) +
+        idleAdj +
+        altAdjDelta;
       const score =
         j === altIdx && k === last
           ? stepPenalty * 0.5
@@ -531,7 +650,8 @@ function allocateSingleAltLine(
       continue;
     }
     if (plainAdded + plainStep[best]! > maxAllowedAdded) {
-      if (plainNext[best]! === wordAltIdx[start + best]!) {
+      const bestAltIdx = wordAltIdx[start + best]!;
+      if (bestAltIdx > plainSel[best]! && bestAltIdx <= plainNext[best]!) {
         computeNext(best);
         heapUpdate(best);
       } else {
@@ -548,7 +668,10 @@ function allocateSingleAltLine(
     const isAlt = nextSel === bestAltIdx;
     const prevAltsUsed = alternatesUsed;
     if (isAlt !== wasAlt) {
-      alternatesUsed += isAlt ? 1 : -1;
+      const sign = isAlt ? 1 : -1;
+      alternatesUsed += sign;
+      if (isJaltAlternate(words[start + best]!.options[bestAltIdx]!)) jaltCount += sign;
+      else decoCount += sign;
     }
 
     plainAdded += plainStep[best]!;
@@ -589,7 +712,16 @@ function allocateSingleAltLine(
     if (sel < 0) continue;
     plainPenalty += words[start + k]!.options[sel]!.penalty;
     if (k > 0 && plainSel[k - 1]! >= 0) plainPenalty += adjacentPenalty;
+    if (
+      k > 0 &&
+      sel === wordAltIdx[start + k]! &&
+      plainSel[k - 1]! >= 0 &&
+      plainSel[k - 1]! === wordAltIdx[start + k - 1]!
+    ) {
+      plainPenalty += ALT_ADJACENT_PENALTY;
+    }
   }
+  plainPenalty += repeatAltTotal(true, jaltCount) + repeatAltTotal(false, decoCount);
 }
 
 /**
@@ -599,7 +731,7 @@ function allocateSingleAltLine(
 export function allocateSingleAltLineOptions(
   lineWords: PreparedWord[],
   slack: number,
-  maxAlternatesPerLine = 1,
+  maxAlternatesPerLine = Infinity,
   adjacentPenalty = 0,
   forbidLastAlternate = false
 ): LineAllocationResult {
@@ -778,7 +910,7 @@ export function layoutParagraph(
     give <= GENTLE_GIVE
       ? give * 6
       : GENTLE_GIVE * 6 + (give - GENTLE_GIVE) * (give - GENTLE_GIVE) * COMPRESS_DEMERIT;
-  const maxAlternatesPerLine = options?.maxAlternatesPerLine ?? 1;
+  const maxAlternatesPerLine = options?.maxAlternatesPerLine ?? Infinity;
   const safeGentleSpan = Math.max(0.08, maxGentleSpaceRatio - 1.0);
   const expansive = options?.stretchStyle === 'expansive';
   const kashidaGoal = expansive ? EXPANSIVE_KASHIDA_SHARE * targetWidth : 0;

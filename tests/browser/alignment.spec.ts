@@ -8,10 +8,10 @@ test.describe('kashida-justify browser alignment, rich-text & WebFont resilience
     page,
   }) => {
     await page.goto('/');
-    await page.waitForSelector('#cDomTarget [data-kashida-visual]');
+    await page.waitForSelector('#justifyTarget [data-kashida-visual]');
 
     const check = await page.evaluate(() => {
-      const host = document.getElementById('cDomTarget')!;
+      const host = document.getElementById('justifyTarget')!;
       const visual = host.querySelector<HTMLElement>('[data-kashida-visual]')!;
       const interactive = host.querySelector<HTMLElement>(
         '[data-kashida-interactive]'
@@ -77,7 +77,7 @@ test.describe('kashida-justify browser alignment, rich-text & WebFont resilience
     page,
   }) => {
     await page.goto('/');
-    await page.waitForSelector('#cDomTarget [data-kashida-visual]');
+    await page.waitForSelector('#justifyTarget [data-kashida-visual]');
 
     const cairoResult = await page.evaluate(async () => {
       const fontSelect = document.getElementById(
@@ -96,7 +96,7 @@ test.describe('kashida-justify browser alignment, rich-text & WebFont resilience
       await document.fonts.ready;
       await new Promise((r) => setTimeout(r, 450));
 
-      const host = document.getElementById('cDomTarget')!;
+      const host = document.getElementById('justifyTarget')!;
       const visual = host.querySelector<HTMLElement>('[data-kashida-visual]')!;
 
       function getActualVisualLines(el: HTMLElement): string[] {
@@ -172,11 +172,11 @@ test.describe('kashida-justify browser alignment, rich-text & WebFont resilience
     page,
   }) => {
     await page.goto('/');
-    await page.waitForSelector('#cDomTarget [data-kashida-interactive]');
+    await page.waitForSelector('#justifyTarget [data-kashida-interactive]');
 
     const result = await page.evaluate(async () => {
       const interactive = document.querySelector<HTMLElement>(
-        '#cDomTarget [data-kashida-interactive]'
+        '#justifyTarget [data-kashida-interactive]'
       )!;
       const nativeText = document.getElementById('nativeTarget')!.textContent!;
       const range = document.createRange();
@@ -200,7 +200,7 @@ test.describe('kashida-justify browser alignment, rich-text & WebFont resilience
       featureSelect.dispatchEvent(new Event('change'));
 
       const sandboxExists = !!document.querySelector('[data-kashida-sandbox]');
-      const host = document.getElementById('cDomTarget')!;
+      const host = document.getElementById('justifyTarget')!;
       const dbg = (
         window as unknown as {
           __kashidaDebug: {
@@ -233,7 +233,7 @@ test.describe('kashida-justify browser alignment, rich-text & WebFont resilience
     page,
   }) => {
     await page.goto('/');
-    await page.waitForSelector('#cDomTarget [data-kashida-visual]');
+    await page.waitForSelector('#justifyTarget [data-kashida-visual]');
 
     const r = await page.evaluate(() => {
       type Ctrl = { destroy: () => void };
@@ -301,7 +301,7 @@ test.describe('kashida-justify browser alignment, rich-text & WebFont resilience
     page,
   }) => {
     await page.goto('/');
-    await page.waitForSelector('#cDomTarget [data-kashida-visual]');
+    await page.waitForSelector('#justifyTarget [data-kashida-visual]');
 
     const r = await page.evaluate(async () => {
       type Line = {
@@ -383,7 +383,7 @@ test.describe('kashida-justify browser alignment, rich-text & WebFont resilience
 
   test('a single-word early-break line still forces the wrap', async ({ page }) => {
     await page.goto('/');
-    await page.waitForSelector('#cDomTarget [data-kashida-visual]');
+    await page.waitForSelector('#justifyTarget [data-kashida-visual]');
     const linesModule = `/@fs${process.cwd()}/src/render/lines.ts`;
 
     const tops = await page.evaluate(async (modulePath) => {

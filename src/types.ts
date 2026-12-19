@@ -134,7 +134,9 @@ export interface JustifyOptions {
   alternateFeatures?: string | string[];
   /**
    * Maximum number of words per line allowed to activate an `alternateFeatures` variant.
-   * Default: `1`. The line-end word (leftmost in RTL) has priority over earlier words on the line.
+   * Default: `Infinity` (balanced against Kashida via escalating per-line repeat penalties:
+   * `jalt` escalates gently, while stylistic/swash tags escalate more steeply). Passing an
+   * explicit integer still enforces a hard cap, reserving the final slot for the line-end word.
    */
   maxAlternatesPerLine?: number;
 }
