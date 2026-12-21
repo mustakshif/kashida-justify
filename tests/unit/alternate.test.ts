@@ -95,13 +95,30 @@ describe('feature alternate allocation', () => {
     expect(selectedOptions[4]?.quotaGroup).not.toBe('alternate');
   });
 
-  it('allows multiple alternates per line by default when slack is wide', () => {
+  it('allows up to 2 alternates per line by default in allocateLineOptions', () => {
     const words = Array.from({ length: 4 }, (_, i) => word(`w${i}`, [alternate(10, 1.8, 'jalt')]));
     const { selectedOptions, addedWidth, optionPenaltySum } = allocateLineOptions(words, 45);
-    expect(alternateWords(selectedOptions)).toEqual([0, 1, 2, 3]);
-    expect(addedWidth).toBe(40);
-    // 4 * 1.8 + (0.8 + 2.4 + 4.8) + 3 * 2.0 = 7.2 + 8.0 + 6.0 = 21.2
-    expect(optionPenaltySum).toBeCloseTo(21.2, 10);
+    // Line end (3) first; 2nd skips adjacent (2) and picks (1)
+    expect(alternateWords(selectedOptions)).toEqual([1, 3]);
+    expect(addedWidth).toBe(20);
+    // 2 * 1.8 + 0.8 = 4.4
+    expect(optionPenaltySum).toBeCloseTo(4.4, 10);
+  });
+
+  it('defaults maxAlternatesPerLine to 2 in compact and 3 in expansive', () => {
+    // 4 words on line 1 (with wide slack), 1 short word forced onto line 2 by forcedBreakAfter
+    const words: PreparedWord[] = [
+      word('w0', [alternate(10, 1.8, 'jalt')]),
+      word('w1', [alternate(10, 1.8, 'jalt')]),
+      word('w2', [alternate(10, 1.8, 'jalt')]),
+      { ...word('w3', [alternate(10, 1.8, 'jalt')]), forcedBreakAfter: false },
+      { ...word('end', []), baseWidth: 160 },
+    ];
+    const prepared = { words, spaceWidth: 5, styleSignature: 'mode-defaults' };
+    const compact = layoutParagraph(prepared, 230, { stretchStyle: 'compact' });
+    const expansive = layoutParagraph(prepared, 230, { stretchStyle: 'expansive' });
+    expect(alternateWords(compact[0]!.selectedOptions)).toHaveLength(2);
+    expect(alternateWords(expansive[0]!.selectedOptions)).toHaveLength(3);
   });
 
   it('escalates jalt gently and decorative alternates more steeply against Tatweel', () => {
@@ -149,8 +166,8 @@ describe('feature alternate allocation', () => {
       word('d', [alternate(10, 1.8, 'cswh')]),
     ];
     const orderB = [orderA[1]!, orderA[3]!, orderA[0]!, orderA[2]!];
-    const resA = allocateLineOptions(orderA, 50);
-    const resB = allocateLineOptions(orderB, 50);
+    const resA = allocateLineOptions(orderA, 50, Infinity);
+    const resB = allocateLineOptions(orderB, 50, Infinity);
     expect(resA.optionPenaltySum).toBeCloseTo(4 * 1.8 + 0.8 + 2.2 + 3 * 2.0, 10);
     expect(resB.optionPenaltySum).toBeCloseTo(resA.optionPenaltySum, 10);
 

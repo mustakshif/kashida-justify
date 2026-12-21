@@ -62,7 +62,7 @@ Available `data-kashida-*` attributes:
 - `data-kashida-max-space-ratio`: number (default `"1.22"`)
 - `data-kashida-min-space-ratio`: number (default `"0.88"`)
 - `data-kashida-alternates`: comma- or space-separated OpenType tags (e.g. `"jalt cswh"`)
-- `data-kashida-max-alternates`: integer cap per line (default unlimited; balanced via escalating repeat penalties)
+- `data-kashida-max-alternates`: integer cap per line (default `"2"`, `"3"` in `expansive`)
 - `data-kashida-lazy`: `"true"` | `"false"`
 
 *(When imported via bundler, `import { autoJustify } from 'kashida-justify/auto'` exposes programmatic control over selector scanning and `MutationObserver` updates.)*
@@ -138,7 +138,7 @@ import {
 | `maxGentleSpaceRatio` | `number` | `1.22` | Space multiplier threshold before cubic badness penalties apply (only lines with nothing left to elongate widen their spaces). |
 | `minSpaceRatio` | `number` | `0.88` | Narrowest an inter-word space may become. Up to 12% of each space is given up nearly free, so the kashida remainder tightens spaces instead of widening them. Lower values (e.g. `0.5`) also fit extra words by tighter spaces, for denser setting with less kashida; `1` disables compression. |
 | `alternateFeatures` | `string \| string[]` | `undefined` | Explicit OpenType feature tags (e.g. `['jalt', 'cswh']`) to try per word. |
-| `maxAlternatesPerLine` | `number` | `Infinity` | Maximum words per line allowed to use an `alternateFeatures` variant. Defaults to unlimited, balanced against Kashida via escalating per-line repeat penalties (`jalt` gentle, stylistic/swash steeper). |
+| `maxAlternatesPerLine` | `number` | `2` (`3` in `expansive`) | Maximum words per line allowed to use an `alternateFeatures` variant (balanced against Kashida via escalating per-line repeat penalties and adjacent-alternate separation). Pass `Infinity` to lift the cap. |
 | `observeResize` | `boolean` | `true` | Attach shared `ResizeObserver` to re-layout on width changes. |
 | `lazy` | `boolean` | `false` | Defer measurement/layout for paragraphs outside ±1 viewport height. |
 | `onLayout` | `(lines: LineLayout[]) => void` | `undefined` | Callback invoked after each layout pass. |

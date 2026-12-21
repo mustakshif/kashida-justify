@@ -134,9 +134,10 @@ export interface JustifyOptions {
   alternateFeatures?: string | string[];
   /**
    * Maximum number of words per line allowed to activate an `alternateFeatures` variant.
-   * Default: `Infinity` (balanced against Kashida via escalating per-line repeat penalties:
-   * `jalt` escalates gently, while stylistic/swash tags escalate more steeply). Passing an
-   * explicit integer still enforces a hard cap, reserving the final slot for the line-end word.
+   * Default: `2` (`3` under `stretchStyle: 'expansive'`), balanced against Kashida via
+   * escalating per-line repeat penalties and adjacent-alternate separation (reserves the
+   * final slot for the line-end word). Pass a higher number or `Infinity` to lift the cap,
+   * or `0` to disable.
    */
   maxAlternatesPerLine?: number;
 }

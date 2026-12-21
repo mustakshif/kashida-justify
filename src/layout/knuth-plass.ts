@@ -141,7 +141,7 @@ function altNeighbours(selected: ArrayLike<StretchOption | null | undefined>, i:
  * Greedy by marginal penalty: each step moves one word from its current option to any
  * wider option (one option per word, so a feature alternate never stacks with U+0640).
  * Feature-alternate rules:
- * - at most `maxAlternatesPerLine` (default `Infinity`) words use one at a time (counted from
+ * - at most `maxAlternatesPerLine` (default `2`) words use one at a time (counted from
  *   current choices, so a word that trades its alternate for a wider Tatweel frees the slot);
  * - superlinear per-line repeat penalties balance alternates against Tatweels and discourage
  *   piling 3+ onto one line (`jalt` stays gentler than decorative/stylistic alternates);
@@ -157,7 +157,7 @@ function altNeighbours(selected: ArrayLike<StretchOption | null | undefined>, i:
 export function allocateLineOptions(
   lineWords: PreparedWord[],
   slack: number,
-  maxAlternatesPerLine = Infinity,
+  maxAlternatesPerLine = 2,
   adjacentPenalty = 0,
   forbidLastAlternate = false
 ): LineAllocationResult {
@@ -517,7 +517,7 @@ function allocateSingleAltLine(
   start: number,
   end: number,
   slack: number,
-  maxAlternatesPerLine = Infinity,
+  maxAlternatesPerLine = 2,
   adjacentPenalty = 0,
   forbidLastAlternate = false
 ): void {
@@ -731,7 +731,7 @@ function allocateSingleAltLine(
 export function allocateSingleAltLineOptions(
   lineWords: PreparedWord[],
   slack: number,
-  maxAlternatesPerLine = Infinity,
+  maxAlternatesPerLine = 2,
   adjacentPenalty = 0,
   forbidLastAlternate = false
 ): LineAllocationResult {
@@ -910,9 +910,9 @@ export function layoutParagraph(
     give <= GENTLE_GIVE
       ? give * 6
       : GENTLE_GIVE * 6 + (give - GENTLE_GIVE) * (give - GENTLE_GIVE) * COMPRESS_DEMERIT;
-  const maxAlternatesPerLine = options?.maxAlternatesPerLine ?? Infinity;
-  const safeGentleSpan = Math.max(0.08, maxGentleSpaceRatio - 1.0);
   const expansive = options?.stretchStyle === 'expansive';
+  const maxAlternatesPerLine = options?.maxAlternatesPerLine ?? (expansive ? 3 : 2);
+  const safeGentleSpan = Math.max(0.08, maxGentleSpaceRatio - 1.0);
   const kashidaGoal = expansive ? EXPANSIVE_KASHIDA_SHARE * targetWidth : 0;
   const adjacentPenalty = expansive ? EXPANSIVE_ADJACENT_PENALTY : 0;
   /** Expansive style only: cost of a line using less kashida than the goal (non-increasing). */
