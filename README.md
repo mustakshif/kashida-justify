@@ -46,7 +46,7 @@ Modern browsers lack native `text-justify: kashida`, so `text-align: justify` on
 Drop a single `<script>` tag and mark Arabic paragraphs with `data-kashida`:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/kashida-justify@0.2.8/dist/auto.global.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/kashida-justify@0.2.10/dist/auto.global.js" defer></script>
 
 <p dir="rtl" lang="ar" data-kashida>
   تتميز الخطوط العربية بجمال اتصال حروفها وانسيابها على السطر…
