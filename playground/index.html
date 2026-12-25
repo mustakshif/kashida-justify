@@ -109,6 +109,7 @@
     input[type='range'] {
       -webkit-appearance: none;
       appearance: none;
+      -webkit-tap-highlight-color: transparent;
       width: 100%;
       min-width: 0;
       height: 30px;
@@ -121,17 +122,21 @@
     input[type='range']::-moz-range-track { height: 1px; background: var(--hair); }
     input[type='range']::-webkit-slider-thumb {
       -webkit-appearance: none;
+      appearance: none;
       width: 16px;
       height: 18px;
       margin-top: -8.5px;
       border: 0;
-      background: linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat;
+      border-radius: 0;
+      box-shadow: none;
+      background: transparent linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat;
     }
     input[type='range']::-moz-range-thumb {
       width: 16px;
       height: 18px;
       border: 0;
       border-radius: 0;
+      box-shadow: none;
       background: linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat;
     }
     input[type='range']:hover, input[type='range']:active { color: var(--jade); }

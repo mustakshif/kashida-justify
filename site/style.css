@@ -597,6 +597,7 @@ body { position: relative; }
 .measure-slider {
   -webkit-appearance: none;
   appearance: none;
+  -webkit-tap-highlight-color: transparent;
   width: 100%;
   min-width: 0;
   height: 30px;
@@ -609,17 +610,21 @@ body { position: relative; }
 .measure-slider::-moz-range-track { height: 1px; background: var(--hair); }
 .measure-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
+  appearance: none;
   width: 28px;
   height: 24px;
   margin-top: -11.5px;
   border: 0;
-  background: linear-gradient(currentColor, currentColor) center / 2px 18px no-repeat;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent linear-gradient(currentColor, currentColor) center / 2px 18px no-repeat;
 }
 .measure-slider::-moz-range-thumb {
   width: 28px;
   height: 24px;
   border: 0;
   border-radius: 0;
+  box-shadow: none;
   background: linear-gradient(currentColor, currentColor) center / 2px 18px no-repeat;
 }
 .measure-slider:hover,
