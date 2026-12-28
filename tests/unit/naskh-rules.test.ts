@@ -141,4 +141,27 @@ describe('naskh-rules', () => {
     // Plain words starting with a proclitic letter are unaffected
     expect(injectTatweels('بيتهم', findBestKashidaSlot('بيتهم')!.insertAt, 1)).toBe('بيتهـم');
   });
+
+  it('never opens the Lam-Heh of the name of Allah', () => {
+    for (const word of ['الله', 'اللَّهِ', 'ٱللَّهِ', 'والله', 'بالله', 'فبالله', '«الله»', 'الله،', 'لله', 'ولله']) {
+      expect(findBestKashidaSlot(word), word).toBeNull();
+    }
+    // Words that merely end in the name stretch elsewhere or not at all
+    for (const [word, expected] of [
+      ['عبدالله', 'عبـدالله'],
+      ['تالله', 'تـالله'],
+    ] as const) {
+      const slot = findBestKashidaSlot(word)!;
+      expect(injectTatweels(word, slot.insertAt, 1)).toBe(expected);
+    }
+    // Other words with a Lam-Lam-Heh or article-Lam-Heh sequence are unaffected
+    for (const [word, expected] of [
+      ['ظلله', 'ظللـه'],
+      ['اللهب', 'اللهـب'],
+      ['خلاله', 'خلالـه'],
+    ] as const) {
+      const slot = findBestKashidaSlot(word)!;
+      expect(injectTatweels(word, slot.insertAt, 1)).toBe(expected);
+    }
+  });
 });

@@ -56,9 +56,24 @@ function findArticlePrefix(arabic: LetterCluster[]): LetterCluster[] {
 }
 
 /**
+ * True if the word is or ends in the name of Allah (الله، والله، تالله، عبدالله). Many fonts draw
+ * its Lam-Lam-Heh as one ligature, which a Tatweel before the Heh would break apart.
+ */
+function endsInAllah(arabic: LetterCluster[]): boolean {
+  const [alef, lam1, lam2, heh] = arabic.slice(-4);
+  return (
+    ALEF_SET.has(alef?.base ?? '') &&
+    lam1?.base === 'ل' &&
+    lam2?.base === 'ل' &&
+    heh?.base === 'ه'
+  );
+}
+
+/**
  * Scans an Arabic word for the highest-priority Naskh Kashida insertion slot.
  * Enforces orthographic constraints:
  * - Never splits mandatory Lam-Alef (`لا`).
+ * - Never opens the Lam-Heh of the name of Allah (`الله`).
  * - Never stretches inside or right after a leading article, with or without proclitics
  *   (`ال`, `بال`, `وال`, `فبال`, `لل`).
  * - Never inserts after right-joining or final letters.
@@ -91,6 +106,7 @@ export function findBestKashidaSlot(word: string): KashidaSlot | null {
   const articlePrefix = new Set(findArticlePrefix(arabicClusters));
 
   const lastArabicCluster = arabicClusters[totalArabicLetters - 1]!;
+  const isAllah = endsInAllah(arabicClusters);
   let best: KashidaSlot | null = null;
 
   for (const run of runs) {
@@ -110,6 +126,11 @@ export function findBestKashidaSlot(word: string): KashidaSlot | null {
 
         // Hard forbid 2: never stretch inside or right after a leading article (بال، وال، لل…)
         if (articlePrefix.has(left)) {
+          continue;
+        }
+
+        // Hard forbid 3: never open the Lam-Heh of the name of Allah (الله)
+        if (isAllah && right === lastArabicCluster) {
           continue;
         }
 
