@@ -44,7 +44,7 @@ function makeMeasurer(): TextMeasurer & { calls: Array<[string, string[]]> } {
       const map = new Map<string, number>();
       for (const s of strings) {
         if (s === 'ا ا') map.set(s, p.styleSignature.startsWith('bold') ? 15 : 14);
-        else if (s === 'اا') map.set(s, 10);
+        else if (s === 'ا') map.set(s, 5);
         else {
           const t = (s.match(/ـ/g) ?? []).length;
           const chars = s.replace(/[ـ‍]/g, '').length;

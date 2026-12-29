@@ -457,14 +457,16 @@ export function createBrowserMeasurer(): TextMeasurer {
   }
 
   function measureSpaceWidth(profile: StyleProfile): number {
-    // Always in the DOM: Canvas shapes the space under the default script (see providers.ts)
+    // Always in the DOM: Canvas shapes the space under the default script (see providers.ts).
+    // Measure against 2 * 'ا' rather than 'اا': fonts like Mirza (+0.84px at 21px) and Gulzar
+    // (-0.43px) apply GPOS pair kerning between adjacent Alefs.
     const domProfile = profile.needsDomSandbox
       ? profile
       : { ...profile, needsDomSandbox: true, styleSignature: `${profile.styleSignature}|dom` };
-    const widths = measureBatch(['ا ا', 'اا', ' '], domProfile);
+    const widths = measureBatch(['ا ا', 'ا', ' '], domProfile);
     const pairWithSpace = widths.get('ا ا') ?? 0;
-    const pairWithoutSpace = widths.get('اا') ?? 0;
-    const diff = pairWithSpace - pairWithoutSpace;
+    const singleAlef = widths.get('ا') ?? 0;
+    const diff = pairWithSpace - 2 * singleAlef;
     if (diff > 0.5) {
       return diff;
     }

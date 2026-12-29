@@ -209,3 +209,131 @@ test('measures a word opening with punctuation as it renders between Arabic word
 
   expect(result.measured).toBeGreaterThanOrEqual(result.inContext - 0.3);
 });
+
+test('measures Mirza space width accurately despite Alef-Alef kerning and keeps hanging lines aligned', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const measurerModule = `/@fs${process.cwd()}/src/measure/measurer.ts`;
+  const observerModule = `/@fs${process.cwd()}/src/render/observer.ts`;
+  const result = await page.evaluate(
+    async ({ measurerPath, observerPath }) => {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = 'https://fonts.googleapis.com/css2?family=Mirza:wght@400;700&display=swap';
+      await new Promise<void>((resolve) => {
+        link.onload = () => resolve();
+        link.onerror = () => resolve();
+        document.head.appendChild(link);
+      });
+      // Google Fonts splits U+0020 and «»() into Mirza's Latin subset: load both ranges.
+      await Promise.all([
+        document.fonts.load('21px Mirza', 'الكشيدة'),
+        document.fonts.load('21px Mirza', 'OpenType '),
+      ]);
+
+      const { createBrowserMeasurer, extractStyleProfile } = await import(measurerPath);
+      const { justify } = await import(observerPath);
+
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'padding: 0 40px; width: max-content;';
+      const p = document.createElement('p');
+      p.dir = 'rtl';
+      p.lang = 'ar';
+      p.style.cssText =
+        'width: 460px; font: 400 21px/2.1 Mirza, serif; margin: 0; text-align: justify;';
+      p.textContent =
+        '«ليستْ حافّةُ السطرِ مجرّدَ حدٍّ هندسيٍّ أصمَّ، بل هي ميزانٌ تُقاسُ به راحةُ العين»، هكذا أدركَ الخطّاطونَ الأوائلُ وهم يضبطونَ أواخرَ السطورِ على الورق. فعلاماتُ الترقيمِ الخفيفةُ (من فاصلةٍ، أو نقطةٍ، أو قوسٍ) تنسحبُ برفقٍ خارجَ الإطارِ كي تصطفَّ الحروفُ نفسُها على خطٍّ بصريٍّ مستقيم، بينما تتكفّلُ البدائلُ الخطّيةُ في خواتيمِ الكلماتِ بلمِّ شملِ السطرِ دونَ تكلُّفٍ أو ازدحام.';
+      wrap.appendChild(p);
+      document.body.prepend(wrap);
+
+      const domW = (s: string) => {
+        const span = document.createElement('span');
+        span.style.cssText =
+          'font: 400 21px/2.1 Mirza, serif; white-space: pre; unicode-bidi: isolate;';
+        span.textContent = s;
+        p.appendChild(span);
+        const w = span.getBoundingClientRect().width;
+        span.remove();
+        return w;
+      };
+      const realGap = domW('قامتِ الكتابةُ') - domW('قامتِ') - domW('الكتابةُ');
+      const measuredSpace = createBrowserMeasurer().measureSpaceWidth(extractStyleProfile(p));
+
+      const ctrl = justify(p, {
+        lazy: false,
+        observeResize: false,
+        stretchStyle: 'compact',
+        hangingPunctuation: true,
+      });
+      const kpLayout = ctrl.getLastLayout();
+      const visual = p.querySelector<HTMLElement>('[data-kashida-visual]')!;
+      const walker = document.createTreeWalker(visual, NodeFilter.SHOW_TEXT);
+      const nodes: Array<{ n: Text; s: number }> = [];
+      let full = '';
+      for (let n; (n = walker.nextNode() as Text | null); ) {
+        nodes.push({ n, s: full.length });
+        full += n.data;
+      }
+      const at = (o: number): [Text, number] => {
+        let k = nodes.length - 1;
+        while (k > 0 && nodes[k]!.s > o) k--;
+        return [nodes[k]!.n, o - nodes[k]!.s];
+      };
+      const rendered: Array<{ words: string[]; left: number; right: number }> = [];
+      let lastMid: number | null = null;
+      for (const m of full.matchAll(/[^ ]+/g)) {
+        const r = document.createRange();
+        r.setStart(...at(m.index!));
+        r.setEnd(...at(m.index! + m[0].length));
+        const rect = r.getBoundingClientRect();
+        const mid = rect.top + rect.height / 2;
+        if (lastMid === null || Math.abs(mid - lastMid) > 14) {
+          rendered.push({ words: [], left: Infinity, right: -Infinity });
+          lastMid = mid;
+        }
+        const line = rendered[rendered.length - 1]!;
+        line.words.push(m[0]);
+        line.left = Math.min(line.left, rect.left);
+        line.right = Math.max(line.right, rect.right);
+      }
+      const box = p.getBoundingClientRect();
+      const kpLines = kpLayout.map((line: any) =>
+        line.words
+          .map((w: any, i: number) => {
+            const opt = line.selectedOptions[i];
+            if (!opt) return w.raw;
+            const v = opt.renderVisual(w.raw);
+            return typeof v === 'string' ? v : (v.textContent ?? w.raw);
+          })
+          .join(' ')
+      );
+      const domLines = rendered.map((r) => r.words.join(' '));
+      const starts = kpLayout.map((l: any, k: number) => ({
+        hang: l.hangStart ?? 0,
+        past: rendered[k] ? rendered[k]!.right - box.right : NaN,
+      }));
+      const ends = kpLayout
+        .map((l: any, k: number) => ({
+          isLast: l.isLastLine,
+          hang: l.hangEnd ?? 0,
+          past: rendered[k] ? box.left - rendered[k]!.left : NaN,
+        }))
+        .filter((e: any) => !e.isLast);
+
+      ctrl.destroy();
+      wrap.remove();
+      return { realGap, measuredSpace, kpLines, domLines, starts, ends };
+    },
+    { measurerPath: measurerModule, observerPath: observerModule }
+  );
+
+  expect(Math.abs(result.measuredSpace - result.realGap)).toBeLessThan(0.15);
+  expect(result.domLines).toEqual(result.kpLines);
+  for (const s of result.starts) {
+    expect(Math.abs(s.past - s.hang), `start ${s.hang}/${s.past}`).toBeLessThan(2.5);
+  }
+  for (const e of result.ends) {
+    expect(Math.abs(e.past - e.hang), `end ${e.hang}/${e.past}`).toBeLessThan(2.5);
+  }
+});

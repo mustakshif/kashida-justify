@@ -374,8 +374,10 @@ export function prepareStyledTokens(
       : { ...p, needsDomSandbox: true, styleSignature: `${p.styleSignature}|dom` };
   const spaceProfile = inDom(rootProfile);
   const spaceGroup = ensureGroup(spaceProfile);
+  // Measure against 2 * 'ا' rather than 'اا': fonts like Mirza (+0.84px at 21px) and Gulzar
+  // (-0.43px) apply GPOS pair kerning between adjacent Alefs.
   spaceGroup.strings.add('ا ا');
-  spaceGroup.strings.add('اا');
+  spaceGroup.strings.add('ا');
   spaceGroup.strings.add(' ');
 
   // Gaps that differ from the container's space get their own probe: (a) the gap after a word
@@ -392,7 +394,8 @@ export function prepareStyledTokens(
     const group = own ? ensureGroup(own) : spaceGroup;
     const lead = tail || 'ا';
     group.strings.add(`${lead} ا`);
-    group.strings.add(`${lead}ا`);
+    group.strings.add(lead);
+    group.strings.add('ا');
     return { signature: group.profile.styleSignature, lead };
   });
 
@@ -481,8 +484,8 @@ export function prepareStyledTokens(
 
   const rootWidths = widthsBySig.get(spaceProfile.styleSignature)!;
   const pairWithSpace = rootWidths.get('ا ا') ?? 0;
-  const pairWithoutSpace = rootWidths.get('اا') ?? 0;
-  const spaceDiff = pairWithSpace - pairWithoutSpace;
+  const singleAlef = rootWidths.get('ا') ?? 0;
+  const spaceDiff = pairWithSpace - 2 * singleAlef;
   const spaceWidth =
     spaceDiff > 0.5
       ? spaceDiff
@@ -584,7 +587,10 @@ export function prepareStyledTokens(
       if (gapProbe) {
         const widths = widthsBySig.get(gapProbe.signature)!;
         const { lead } = gapProbe;
-        const gap = (widths.get(`${lead} ا`) ?? 0) - (widths.get(`${lead}ا`) ?? 0);
+        const gap =
+          (widths.get(`${lead} ا`) ?? 0) -
+          (widths.get(lead) ?? 0) -
+          (widths.get('ا') ?? 0);
         if (gap > 0.5 && Math.abs(gap - spaceWidth) > 0.05) pw.spaceAfter = gap;
       }
       preparedCache.set(key, pw);

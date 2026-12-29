@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { StyleProfile, TextMeasurer } from '../../src/measure/measurer';
-import { prepareParagraph } from '../../src/measure/providers';
+import { prepareParagraph, prepareStyledTokens } from '../../src/measure/providers';
 
 const dummyProfile: StyleProfile = {
   font: '16px Amiri',
@@ -29,7 +29,7 @@ describe('prepareParagraph & monotonicity guard', () => {
       const map = new Map<string, number>();
       for (const s of strings) {
         if (s === 'ا ا') map.set(s, 14);
-        else if (s === 'اا') map.set(s, 10);
+        else if (s === 'ا') map.set(s, 5);
         else map.set(s, s.length * 6);
       }
       return map;
@@ -51,7 +51,7 @@ describe('prepareParagraph & monotonicity guard', () => {
     const wordsCall = measureBatch.mock.calls.find((c) => !c[1].needsDomSandbox);
     const spaceCall = measureBatch.mock.calls.find((c) => c[1].needsDomSandbox);
     expect(wordsCall![0]).not.toContain('ا ا');
-    expect(spaceCall![0].sort()).toEqual([' ', 'ا ا', 'اا'].sort());
+    expect(spaceCall![0].sort()).toEqual([' ', 'ا', 'ا ا'].sort());
     expect(prepared.spaceWidth).toBe(4);
     expect(prepared.words).toHaveLength(4);
     // Each Tatweel adds 6px; the default 1.25em limit at 16px (20px) keeps 6/12/18
@@ -63,7 +63,7 @@ describe('prepareParagraph & monotonicity guard', () => {
       const map = new Map<string, number>();
       for (const s of strings) {
         if (s === 'ا ا') map.set(s, 14);
-        else if (s === 'اا') map.set(s, 10);
+        else if (s === 'ا') map.set(s, 5);
         else if (s === 'العربية') map.set(s, 50);
         else if (s.includes('\u0640')) map.set(s, 46); // shrunk!
         else map.set(s, 30);
@@ -84,7 +84,7 @@ describe('prepareParagraph & monotonicity guard', () => {
       const map = new Map<string, number>();
       for (const s of strings) {
         if (s === 'ا ا') map.set(s, 14);
-        else if (s === 'اا') map.set(s, 10);
+        else if (s === 'ا') map.set(s, 5);
         else {
           const tatweels = (s.match(/\u0640/g) ?? []).length;
           if (tatweels === 0) map.set(s, 40);
@@ -125,5 +125,54 @@ describe('prepareParagraph & monotonicity guard', () => {
     expect(prepared.words[0]!.options).toEqual([]);
     expect(prepared.words[1]!.isArabic).toBe(false);
     expect(prepared.words[1]!.options).toEqual([]);
+  });
+
+  it('ignores adjacent-Alef and lead+Alef pair kerning when deriving space widths', () => {
+    const boldProfile: StyleProfile = {
+      ...dummyProfile,
+      fontWeight: '700',
+      styleSignature: '16px Mirza|700',
+    };
+    const measurer: TextMeasurer = {
+      measureBatch(strings: string[], profile: StyleProfile) {
+        const isBold = profile.fontWeight === '700';
+        const map = new Map<string, number>();
+        for (const s of strings) {
+          if (isBold) {
+            if (s === 'ا') map.set(s, 3.5);
+            else if (s === 'اا') map.set(s, 8.2); // +1.2px kerning
+            else if (s === 'ا ا') map.set(s, 13.0); // real bold gap = 6.0
+            else map.set(s, s.length * 6);
+          } else {
+            // Mirza 21px metrics: 'ا' = 3.23, 'اا' = 7.31 (+0.85 kern), 'ا ا' = 11.82 (gap = 5.36)
+            if (s === 'ا') map.set(s, 3.23);
+            else if (s === 'اا') map.set(s, 7.31);
+            else if (s === 'ا ا') map.set(s, 11.82);
+            else if (s === 's') map.set(s, 7.0);
+            else if (s === 'sا') map.set(s, 11.1); // +0.87 kern
+            else if (s === 's ا') map.set(s, 16.43); // real gap = 6.20
+            else map.set(s, s.length * 6);
+          }
+        }
+        return map;
+      },
+      measureSpaceWidth: () => 5.36,
+    };
+
+    const prepared = prepareStyledTokens(
+      [
+        { raw: 'قامتِ', profile: dummyProfile },
+        { raw: 'Knuth–Plass', profile: dummyProfile },
+        { raw: 'نص', profile: boldProfile, spaceProfile: boldProfile },
+        { raw: 'عريض', profile: boldProfile },
+      ],
+      dummyProfile,
+      measurer
+    );
+
+    expect(prepared.spaceWidth).toBeCloseTo(5.36, 2);
+    expect(prepared.words[0]!.spaceAfter).toBeUndefined();
+    expect(prepared.words[1]!.spaceAfter).toBeCloseTo(6.2, 2);
+    expect(prepared.words[2]!.spaceAfter).toBeCloseTo(6.0, 2);
   });
 });

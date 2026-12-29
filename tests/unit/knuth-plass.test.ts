@@ -29,8 +29,7 @@ const deterministicMeasurer: TextMeasurer = {
   measureBatch(strings: string[]) {
     const map = new Map<string, number>();
     for (const s of strings) {
-      if (s === 'ا ا') map.set(s, 14.5);
-      else if (s === 'اا') map.set(s, 10);
+      if (s === 'ا ا') map.set(s, 16.9);
       else {
         const tatweels = (s.match(/\u0640/g) ?? []).length;
         const baseLen = s.replace(/\u0640/g, '').length;
