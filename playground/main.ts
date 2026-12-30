@@ -62,6 +62,7 @@ const channelBadge = document.getElementById('channelBadge')!;
 
 const widthSlider = document.getElementById('widthSlider') as HTMLInputElement;
 const widthValue = document.getElementById('widthValue')!;
+const measureRails = Array.from(document.querySelectorAll<HTMLElement>('.ar-rail'));
 const fontSelect = document.getElementById('fontSelect') as HTMLSelectElement;
 const sampleSelect = document.getElementById(
   'sampleSelect'
@@ -450,6 +451,18 @@ function mountAll(): void {
 
 let widthRaf = 0;
 
+function syncRailAria(): void {
+  const value = widthSlider.value;
+  const min = widthSlider.min;
+  const max = widthSlider.max;
+  for (const rail of measureRails) {
+    rail.setAttribute('aria-valuemin', min);
+    rail.setAttribute('aria-valuemax', max);
+    rail.setAttribute('aria-valuenow', value);
+    rail.setAttribute('aria-valuetext', `${value} pixels`);
+  }
+}
+
 function flushWidth(): void {
   widthRaf = 0;
   const w = `${widthSlider.value}px`;
@@ -457,6 +470,7 @@ function flushWidth(): void {
   justifyTarget.style.width = w;
   nativeTarget.style.width = w;
   rightTarget.style.width = w;
+  syncRailAria();
   const active = justifyCtrl ? [justifyCtrl] : [];
   if (active.length > 0) {
     batchingWidth = true;
@@ -487,6 +501,17 @@ function applyWidthNow(): void {
   justifyTarget.style.width = w;
   nativeTarget.style.width = w;
   rightTarget.style.width = w;
+  syncRailAria();
+}
+
+function setMeasureWidth(px: number): void {
+  const min = Number(widthSlider.min);
+  const max = Number(widthSlider.max);
+  const clamped = Math.round(Math.min(max, Math.max(min, px)));
+  if (String(clamped) === widthSlider.value) return;
+  widthSlider.value = String(clamped);
+  widthSlider.dataset.atMax = String(clamped >= max);
+  scheduleWidth();
 }
 
 widthSlider.addEventListener('input', () => {
@@ -503,11 +528,67 @@ function syncWidthMax(): void {
   if (Number(widthSlider.value) > max || widthSlider.dataset.atMax === 'true') {
     widthSlider.value = String(max);
     scheduleWidth();
+  } else {
+    syncRailAria();
   }
 }
 new ResizeObserver(syncWidthMax).observe(specimens);
 window.addEventListener('resize', syncWidthMax);
 syncWidthMax();
+
+/** Ends the rail drag in progress, if any. */
+let endRailDrag: (() => void) | null = null;
+
+for (const rail of measureRails) {
+  const sign = rail.dataset.edge === 'right' ? 1 : -1;
+
+  rail.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 40 : 10;
+    if (e.key === 'ArrowRight') setMeasureWidth(Number(widthSlider.value) + sign * step);
+    else if (e.key === 'ArrowLeft') setMeasureWidth(Number(widthSlider.value) - sign * step);
+    else if (e.key === 'Home') setMeasureWidth(Number(widthSlider.min));
+    else if (e.key === 'End') setMeasureWidth(Number(widthSlider.max));
+    else return;
+    e.preventDefault();
+  });
+
+  rail.addEventListener('pointerdown', (e) => {
+    // Primary button only: a right click opens a context menu that swallows pointerup
+    if (!e.isPrimary || e.button !== 0) return;
+    e.preventDefault();
+    endRailDrag?.();
+    const startX = e.clientX;
+    const box = rail.parentElement?.querySelector<HTMLElement>('.ar-box');
+    const startWidth = box ? box.getBoundingClientRect().width : Number(widthSlider.value);
+    const id = e.pointerId;
+    const listeners = new AbortController();
+    const opts = { signal: listeners.signal };
+    const end = (): void => {
+      listeners.abort();
+      document.body.classList.remove('is-dragging');
+      if (rail.hasPointerCapture(id)) rail.releasePointerCapture(id);
+      endRailDrag = null;
+    };
+    endRailDrag = end;
+    document.body.classList.add('is-dragging');
+    rail.setPointerCapture(id);
+    rail.addEventListener(
+      'pointermove',
+      (ev) => {
+        if (ev.pointerId !== id) return;
+        if (ev.pointerType === 'mouse' && (ev.buttons & 1) === 0) return end();
+        // Specimens are centred, so each edge moves half as far as the measure changes:
+        // twice the pointer's travel keeps the dragged hairline under the pointer
+        setMeasureWidth(startWidth + sign * 2 * (ev.clientX - startX));
+      },
+      opts
+    );
+    rail.addEventListener('pointerup', end, opts);
+    rail.addEventListener('pointercancel', end, opts);
+    rail.addEventListener('lostpointercapture', end, opts);
+    window.addEventListener('blur', end, opts);
+  });
+}
 
 fontSelect.addEventListener('change', () => {
   onFontChange();
