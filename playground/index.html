@@ -230,24 +230,36 @@
     /* ── Specimens: one per row, the measure between two draggable hairlines ── */
     .panel { padding: 36px 0 40px; border-bottom: 1px solid var(--rule); }
     .panel-header {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 2px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
       margin-bottom: 22px;
     }
-    .panel-title-row { display: contents; }
-    .panel-title { font: 500 15px/1.4 var(--ui); }
+    .panel-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 2px 24px;
+      min-width: 0;
+    }
+    .panel-title {
+      flex: 1 0 auto;
+      max-width: 100%;
+      min-width: 0;
+      font: 500 15px/1.4 var(--ui);
+    }
     .panel-stats {
-      grid-row: 1 / span 2;
-      grid-column: 2;
-      align-self: start;
+      flex: 0 0 auto;
+      margin-inline-start: auto;
       font: 400 12px/1.6 var(--mono);
       font-variant-numeric: tabular-nums;
       color: var(--jade);
       text-align: end;
+      white-space: nowrap;
     }
     .panel-native .panel-stats { color: var(--rubric); }
-    .panel-sub { grid-column: 1; color: var(--note); font-size: 12.5px; }
+    .panel-sub { min-width: 0; color: var(--note); font-size: 12.5px; }
     .panel-sub::before {
       content: '';
       display: inline-block;
@@ -353,8 +365,8 @@
       .page { padding: 0 16px 48px; }
       .controls { grid-template-columns: minmax(0, 1fr); }
       .misc-group { grid-column: auto; }
-      .panel-header { grid-template-columns: minmax(0, 1fr); }
-      .panel-stats { grid-row: auto; grid-column: 1; text-align: start; }
+      .panel-title-row { flex-direction: column; align-items: flex-start; gap: 2px; }
+      .panel-stats { margin-inline-start: 0; text-align: start; white-space: normal; }
     }
   </style>
 </head>
