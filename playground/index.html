@@ -227,7 +227,7 @@
     .font-status:hover { white-space: normal; }
     .channel-badge { font: 400 11.5px/16px var(--mono); color: var(--note); white-space: nowrap; }
 
-    /* ── Specimens: one per row, the measure between two hairlines ── */
+    /* ── Specimens: one per row, the measure between two draggable hairlines ── */
     .panel { padding: 36px 0 40px; border-bottom: 1px solid var(--rule); }
     .panel-header {
       display: grid;
@@ -259,17 +259,53 @@
       vertical-align: 1px;
     }
     .panel-native .panel-sub::before { background: var(--rubric); }
-    /* The paragraph sits right, as Arabic reads; the hairlines are the measure's edges */
-    .ar-box {
+    /* The paragraph sits right, as Arabic reads; the hairlines are the measure's draggable edges */
+    .ar-frame {
+      position: relative;
+      width: fit-content;
+      max-width: 100%;
       margin: 0 auto;
+    }
+    .ar-box {
+      margin: 0;
       padding: 0;
       max-width: 100%;
       font-size: 19px;
       line-height: 1.95;
-      /* The measure's edges, drawn outside the box: a border would eat into the measured width */
-      box-shadow: -1px 0 0 var(--rule), 1px 0 0 var(--rule);
     }
     .ar-box a { color: inherit; text-decoration: underline 1px var(--hair); text-underline-offset: 0.35em; }
+    /* Draggable hairlines on both edges of the measure, drawn outside the box so they
+       never eat into the measured width. 21px hit area weighted outward (15px outside,
+       6px over the text) so outer glyphs stay selectable. */
+    .ar-rail {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 21px;
+      cursor: ew-resize;
+      touch-action: none;
+      z-index: 2;
+    }
+    .ar-rail[data-edge='left'] { left: -15px; }
+    .ar-rail[data-edge='right'] { right: -15px; }
+    .ar-rail::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background: var(--jade);
+      opacity: 0.4;
+      transition: opacity 0.15s, background-color 0.15s;
+    }
+    .ar-rail[data-edge='left']::before { left: 14px; }
+    .ar-rail[data-edge='right']::before { right: 14px; }
+    .panel-native .ar-rail::before { background: var(--rubric); opacity: 0.35; }
+    .ar-rail:hover::before,
+    .ar-rail:focus-visible::before,
+    .is-dragging .ar-rail::before { opacity: 1; }
+    .ar-rail:focus-visible { outline: none; }
+    .is-dragging { cursor: ew-resize; user-select: none; -webkit-user-select: none; }
     /* X-Ray: the jade interactive layer over the receded visual layer, as on the showcase.
        The library's own sheet pins these with !important; these selectors are more specific.
        Where glyphs coincide the layers read as one; every Tatweel shows as ink the jade
@@ -434,7 +470,11 @@
           </div>
           <span id="justifySub" class="panel-sub">aria-hidden visual layer over a transparent inline layer: links stay whole, no doubled ink</span>
         </div>
-        <p id="justifyTarget" class="ar-box" dir="rtl" lang="ar"></p>
+        <div class="ar-frame">
+          <span class="ar-rail" data-edge="left" role="separator" aria-orientation="vertical" aria-label="Adjust measure width" tabindex="0"></span>
+          <p id="justifyTarget" class="ar-box" dir="rtl" lang="ar"></p>
+          <span class="ar-rail" data-edge="right" role="separator" aria-orientation="vertical" aria-label="Adjust measure width" tabindex="0"></span>
+        </div>
       </section>
 
       <section class="panel panel-native">
@@ -445,7 +485,11 @@
           </div>
           <span class="panel-sub">Greedy browser breaks, widened word spaces only</span>
         </div>
-        <p id="nativeTarget" class="ar-box" dir="rtl" lang="ar" style="text-align: justify;"></p>
+        <div class="ar-frame">
+          <span class="ar-rail" data-edge="left" role="separator" aria-orientation="vertical" aria-label="Adjust measure width" tabindex="0"></span>
+          <p id="nativeTarget" class="ar-box" dir="rtl" lang="ar" style="text-align: justify;"></p>
+          <span class="ar-rail" data-edge="right" role="separator" aria-orientation="vertical" aria-label="Adjust measure width" tabindex="0"></span>
+        </div>
       </section>
 
       <section class="panel panel-native">
@@ -456,7 +500,11 @@
           </div>
           <span class="panel-sub">Browser breaks, ragged left edge</span>
         </div>
-        <p id="rightTarget" class="ar-box" dir="rtl" lang="ar" style="text-align: right;"></p>
+        <div class="ar-frame">
+          <span class="ar-rail" data-edge="left" role="separator" aria-orientation="vertical" aria-label="Adjust measure width" tabindex="0"></span>
+          <p id="rightTarget" class="ar-box" dir="rtl" lang="ar" style="text-align: right;"></p>
+          <span class="ar-rail" data-edge="right" role="separator" aria-orientation="vertical" aria-label="Adjust measure width" tabindex="0"></span>
+        </div>
       </section>
     </div>
 
