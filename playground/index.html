@@ -237,27 +237,33 @@
     }
     .panel-title-row {
       display: flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
       align-items: baseline;
       justify-content: space-between;
       gap: 2px 24px;
       min-width: 0;
     }
     .panel-title {
-      flex: 1 0 auto;
+      flex: 0 0 auto;
       max-width: 100%;
       min-width: 0;
+      white-space: nowrap;
       font: 500 15px/1.4 var(--ui);
     }
     .panel-stats {
-      flex: 0 0 auto;
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: 100%;
       margin-inline-start: auto;
       font: 400 12px/1.6 var(--mono);
       font-variant-numeric: tabular-nums;
       color: var(--jade);
       text-align: end;
       white-space: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
     }
+    .panel-stats::-webkit-scrollbar { display: none; }
     .panel-native .panel-stats { color: var(--rubric); }
     .panel-sub { min-width: 0; color: var(--note); font-size: 12.5px; }
     .panel-sub::before {
@@ -366,7 +372,7 @@
       .controls { grid-template-columns: minmax(0, 1fr); }
       .misc-group { grid-column: auto; }
       .panel-title-row { flex-direction: column; align-items: flex-start; gap: 2px; }
-      .panel-stats { margin-inline-start: 0; text-align: start; white-space: normal; }
+      .panel-stats { margin-inline-start: 0; text-align: start; white-space: nowrap; }
     }
   </style>
 </head>
