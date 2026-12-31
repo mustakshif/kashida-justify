@@ -1,6 +1,11 @@
 import { COMBINING_MARK_RE, DUAL_JOIN, RIGHT_JOIN, hasArabicLetter } from '../arabic/joining';
 import { BREAKABLE_SPACE_RE, distributeInsertions } from '../text/fragments';
-import { findBestKashidaSlot, injectTatweels } from '../arabic/naskh-rules';
+import {
+  findBestKashidaSlot,
+  findKashidaSlots,
+  injectTatweels,
+  type KashidaSlot,
+} from '../arabic/naskh-rules';
 import { edgeDirection, hangableRuns, type HangContext } from '../text/punctuation';
 import type {
   JustifyOptions,
@@ -74,12 +79,40 @@ export const DEFAULT_MAX_KASHIDA_EM = 1.25;
 /** Per-word cap when `stretchStyle` is 'expansive': longer elongations are the point. */
 export const EXPANSIVE_MAX_KASHIDA_EM = 2;
 
-/** Narrowest Tatweel seen across fonts, in em (Readex Pro, Cairo). */
-const NARROWEST_TATWEEL_EM = 0.076;
-/** Default hard ceiling on U+0640 per word: reaches the default em limit even in the narrowest Tatweel. */
+/** Narrowest Tatweel seen across fonts, in em (Sakkal Majalla ~0.037em; Readex Pro/Cairo ~0.076em). */
+const NARROWEST_TATWEEL_EM = 0.036;
+/** Default hard ceiling on U+0640 per word when callers use `createTatweelProvider()` directly. */
 export const DEFAULT_MAX_TATWEELS = 16;
-/** Bounds the batch size when a large em limit is requested. */
-const MAX_DERIVED_TATWEELS = 40;
+/** Bounds the batch size when a large em limit is requested (covers 2em even in ~0.037em Tatweels). */
+const MAX_DERIVED_TATWEELS = 60;
+
+/**
+ * Minimum excess first-step width jump (`Δ1 - Δ2`, in em) to treat a slot as breaking a
+ * font ligature or tight vertical stack. Below this, normal GPOS kerning release is ignored.
+ */
+export const LIGATURE_JUMP_MIN_EM = 0.08;
+/** First-step increment must also exceed `Δ2 * LIGATURE_JUMP_RATIO` to flag a ligature break. */
+export const LIGATURE_JUMP_RATIO = 1.5;
+/** Penalty surcharge when a word has no clean fallback slot and would break a ligature. */
+export const LIGATURE_BREAK_PENALTY = 12;
+
+/**
+ * Detects whether inserting the first Tatweel (`Δ1 = w(1) - w(0)`) jumps disproportionately
+ * more than the second Tatweel (`Δ2 = w(2) - w(1)`), indicating a broken font ligature
+ * (e.g. `في`, `لم`, `صر`, `محمد` in traditional Naskh fonts).
+ */
+export function isLigatureBreakJump(
+  delta1: number,
+  delta2: number,
+  emPx: number
+): boolean {
+  if (delta2 <= 0) return false;
+  const excess = delta1 - delta2;
+  return (
+    excess >= Math.max(0.5, emPx * LIGATURE_JUMP_MIN_EM) &&
+    delta1 >= delta2 * LIGATURE_JUMP_RATIO
+  );
+}
 
 /**
  * Penalty for elongating a word by `units` reference Tatweels: the count-based penalty
@@ -111,6 +144,27 @@ export function expansiveTatweelPenalty(tier: 1 | 2 | 3, units: number): number 
  * Uses convex incremental step penalties so 1-tatweel elongations distribute
  * round-robin across eligible words on a line before stacking 2 or 3 tatweels.
  */
+function buildTatweelCandidates(
+  word: string,
+  slot: KashidaSlot,
+  capped: number
+): StretchCandidate[] {
+  const candidates: StretchCandidate[] = [];
+  for (let k = 1; k <= capped; k++) {
+    const stretched = injectTatweels(word, slot.insertAt, k);
+    const penalty = computeRoundRobinPenalty(slot.tier, k);
+    candidates.push({
+      measureText: stretched,
+      penalty,
+      stepIndex: k,
+      tier: slot.tier,
+      kind: 'tatweel',
+      renderVisual: () => stretched,
+    });
+  }
+  return candidates;
+}
+
 export function createTatweelProvider(maxTatweels = DEFAULT_MAX_TATWEELS): StretchProvider {
   const capped = Math.max(0, Math.floor(maxTatweels));
   return {
@@ -118,21 +172,7 @@ export function createTatweelProvider(maxTatweels = DEFAULT_MAX_TATWEELS): Stret
       if (capped === 0) return [];
       const slot = findBestKashidaSlot(word);
       if (!slot) return [];
-
-      const candidates: StretchCandidate[] = [];
-      for (let k = 1; k <= capped; k++) {
-        const stretched = injectTatweels(word, slot.insertAt, k);
-        const penalty = computeRoundRobinPenalty(slot.tier, k);
-        candidates.push({
-          measureText: stretched,
-          penalty,
-          stepIndex: k,
-          tier: slot.tier,
-          kind: 'tatweel',
-          renderVisual: () => stretched,
-        });
-      }
-      return candidates;
+      return buildTatweelCandidates(word, slot, capped);
     },
   };
 }
@@ -493,6 +533,115 @@ export function prepareStyledTokens(
         ? rootWidths.get(' ')!
         : 4;
 
+  function evaluateTatweelLadder(
+    baseWidth: number,
+    cands: StretchCandidate[],
+    measuredWidths: number[],
+    emPx: number,
+    maxKashidaPx: number,
+    extraPenalty = 0
+  ): { options: StretchOption[]; ligatureBroken: boolean } {
+    // Em-scaled monotonicity floor: catches shrunk/zero-width Tatweels and sub-pixel noise
+    // without rejecting ultra-narrow Tatweel glyphs (e.g. Sakkal Majalla at ~0.037em).
+    const minStepPx = Math.max(0.25, emPx * 0.02);
+    const options: StretchOption[] = [];
+    let prevWidth = baseWidth;
+    let w1: number | null = null;
+    let w2: number | null = null;
+    for (let i = 0; i < cands.length; i++) {
+      const cand = cands[i]!;
+      const measured = measuredWidths[i]!;
+      if (measured <= prevWidth + minStepPx) {
+        break;
+      }
+      if (i === 0) w1 = measured;
+      else if (i === 1) w2 = measured;
+      const deltaWidth = measured - baseWidth;
+      if (deltaWidth > maxKashidaPx + 0.01) break;
+      prevWidth = measured;
+      options.push({
+        deltaWidth,
+        penalty:
+          (cand.tier
+            ? (expansive ? expansiveTatweelPenalty : tatweelWidthPenalty)(
+                cand.tier,
+                deltaWidth / (REFERENCE_TATWEEL_EM * emPx)
+              )
+            : cand.penalty) + extraPenalty,
+        quotaGroup: cand.quotaGroup,
+        renderVisual: cand.renderVisual,
+      });
+    }
+    if (w1 !== null && w2 === null && measuredWidths.length >= 2) {
+      const second = measuredWidths[1]!;
+      if (second > w1 + minStepPx) w2 = second;
+    }
+    const ligatureBroken =
+      w1 !== null && w2 !== null
+        ? isLigatureBreakJump(w1 - baseWidth, w2 - w1, emPx)
+        : false;
+    return { options, ligatureBroken };
+  }
+
+  // Detect primary slots that break a font ligature (`Δ1 - Δ2` jump) and measure their
+  // second-best slot in one optional extra batch (zero extra work when no break occurs).
+  const fallbackGroups = new Map<
+    string,
+    { profile: StyleProfile; strings: Set<string> }
+  >();
+  const fallbackPlans = new Map<
+    number,
+    { cands: StretchCandidate[]; units: MeasureUnit[][] }
+  >();
+  const primaryBrokenByIdx = new Map<number, boolean>();
+
+  tokens.forEach((token, tokenIdx) => {
+    const plan = plans[tokenIdx]!;
+    if (plan.cands.tatweel.length < 2) return;
+    const emPx = parseFloat(token.profile.fontSize) || 16;
+    const minStepPx = Math.max(0.25, emPx * 0.02);
+    const baseWidth = widthOf(plan.base);
+    const w1 = widthOf(plan.tatweel[0]!);
+    const w2 = widthOf(plan.tatweel[1]!);
+    if (w1 <= baseWidth + minStepPx || w2 <= w1 + minStepPx) return;
+    if (!isLigatureBreakJump(w1 - baseWidth, w2 - w1, emPx)) return;
+
+    primaryBrokenByIdx.set(tokenIdx, true);
+    const slots = findKashidaSlots(token.raw, 2);
+    const secondSlot = slots[1];
+    if (!secondSlot || maxTatweels <= 0) return;
+
+    const cands = buildTatweelCandidates(token.raw, secondSlot, maxTatweels);
+    const units = cands.map((c) => unitsFor(token, c.measureText, null));
+    for (const unitList of units) {
+      for (const u of unitList) {
+        if (u.fixedWidth !== undefined) continue;
+        let g = fallbackGroups.get(u.profile.styleSignature);
+        if (!g) {
+          g = { profile: u.profile, strings: new Set() };
+          fallbackGroups.set(u.profile.styleSignature, g);
+        }
+        g.strings.add(u.text);
+      }
+    }
+    fallbackPlans.set(tokenIdx, { cands, units });
+  });
+
+  if (fallbackGroups.size > 0) {
+    for (const [sig, group] of fallbackGroups) {
+      const extraWidths = measurer.measureBatch(
+        Array.from(group.strings),
+        group.profile
+      );
+      const existing = widthsBySig.get(sig);
+      if (existing) {
+        for (const [s, w] of extraWidths) existing.set(s, w);
+      } else {
+        widthsBySig.set(sig, extraWidths);
+      }
+    }
+  }
+
   const preparedCache = new Map<string, PreparedWord>();
   const words: PreparedWord[] = [];
 
@@ -518,33 +667,37 @@ export function prepareStyledTokens(
       // not by count, so narrow-Tatweel and wide-Tatweel fonts stretch alike.
       const emPx = parseFloat(token.profile.fontSize) || 16;
       const maxKashidaPx = maxKashidaEm * emPx;
-      let prevWidth = baseWidth;
-      for (let i = 0; i < plan.cands.tatweel.length; i++) {
-        const cand = plan.cands.tatweel[i]!;
-        const measured = widthOf(plan.tatweel[i]!);
-        // Monotonicity guard
-        if (i === 0) {
-          if (measured <= baseWidth + 1.0) {
-            break;
-          }
-        } else if (measured <= prevWidth + 0.5) {
-          break;
+      const primaryWidths = plan.tatweel.map((u) => widthOf(u));
+      const primaryBroken = primaryBrokenByIdx.get(tokenIdx) ?? false;
+      const fallback = fallbackPlans.get(tokenIdx);
+
+      let chosenOptions: StretchOption[] | null = null;
+      if (primaryBroken && fallback) {
+        const fbWidths = fallback.units.map((u) => widthOf(u));
+        const fbEval = evaluateTatweelLadder(
+          baseWidth,
+          fallback.cands,
+          fbWidths,
+          emPx,
+          maxKashidaPx
+        );
+        if (fbEval.options.length > 0 && !fbEval.ligatureBroken) {
+          chosenOptions = fbEval.options;
         }
-        const deltaWidth = measured - baseWidth;
-        if (deltaWidth > maxKashidaPx + 0.01) break;
-        prevWidth = measured;
-        stretchOptions.push({
-          deltaWidth,
-          penalty: cand.tier
-            ? (expansive ? expansiveTatweelPenalty : tatweelWidthPenalty)(
-                cand.tier,
-                deltaWidth / (REFERENCE_TATWEEL_EM * emPx)
-              )
-            : cand.penalty,
-          quotaGroup: cand.quotaGroup,
-          renderVisual: cand.renderVisual,
-        });
       }
+
+      if (!chosenOptions) {
+        const primaryEval = evaluateTatweelLadder(
+          baseWidth,
+          plan.cands.tatweel,
+          primaryWidths,
+          emPx,
+          maxKashidaPx,
+          primaryBroken ? LIGATURE_BREAK_PENALTY : 0
+        );
+        chosenOptions = primaryEval.options;
+      }
+      stretchOptions.push(...chosenOptions);
 
       // Feature alternate: the first tag (in priority order) whose variant really widens
       // the word by more than 1.5px. Swashes that only reshape or even narrow it (e.g. a

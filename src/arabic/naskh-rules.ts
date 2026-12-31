@@ -70,7 +70,8 @@ function endsInAllah(arabic: LetterCluster[]): boolean {
 }
 
 /**
- * Scans an Arabic word for the highest-priority Naskh Kashida insertion slot.
+ * Scans an Arabic word for eligible Naskh Kashida insertion slots, ordered by descending
+ * priority (breaking ties toward the end of the word).
  * Enforces orthographic constraints:
  * - Never splits mandatory Lam-Alef (`لا`).
  * - Never opens the Lam-Heh of the name of Allah (`الله`).
@@ -79,13 +80,14 @@ function endsInAllah(arabic: LetterCluster[]): boolean {
  * - Never inserts after right-joining or final letters.
  * - Supports 3+-letter cursive runs as primary candidates, and 2-letter cursive runs
  *   in >=4-letter words (e.g. `جديد`, `تاريخ`, `قانون`, `توازن`) as secondary/fallback candidates.
- * - Short words (`شح`, `في`, `عن`, `كان`) stretch too, as they do in book setting, but only
- *   as the last resort (tier 3) unless they open with Seen/Sheen/Sad/Dad/Tah/Zah (tier 2):
- *   in a narrow line they are often all there is between the spaces.
+ * - Plain 2-letter words (`في`, `عن`, `بل`, `كل`, `من`) are skipped for flat U+0640 Tatweel
+ *   and left to OpenType swashes unless they open with Seen/Sheen/Sad/Dad/Tah/Zah (`شح`, tier 2).
+ * - Short <=3-letter words ending in `ي`/`ى` (`ففي`, `على`, `حتى`) and 3-letter 2-letter-run
+ *   words (`كان`) are demoted to tier 3 last resort so longer words stretch first.
  */
-export function findBestKashidaSlot(word: string): KashidaSlot | null {
-  if (!hasArabicLetter(word)) {
-    return null;
+export function findKashidaSlots(word: string, limit = 2): KashidaSlot[] {
+  if (limit <= 0 || !hasArabicLetter(word)) {
+    return [];
   }
 
   const clusters = parseClusters(word);
@@ -93,12 +95,12 @@ export function findBestKashidaSlot(word: string): KashidaSlot | null {
   const totalArabicLetters = arabicClusters.length;
 
   if (totalArabicLetters < 2) {
-    return null;
+    return [];
   }
 
   const runs = extractCursiveRuns(clusters);
   if (runs.length === 0) {
-    return null;
+    return [];
   }
 
   // Clusters belonging to a leading (proclitic +) definite article, e.g. ال، بال، وال، فبال، لل.
@@ -107,7 +109,7 @@ export function findBestKashidaSlot(word: string): KashidaSlot | null {
 
   const lastArabicCluster = arabicClusters[totalArabicLetters - 1]!;
   const isAllah = endsInAllah(arabicClusters);
-  let best: KashidaSlot | null = null;
+  const slots: KashidaSlot[] = [];
 
   for (const run of runs) {
     if (run.length < 2) {
@@ -136,9 +138,18 @@ export function findBestKashidaSlot(word: string): KashidaSlot | null {
 
         let priority = 0;
         const isBeforeFinal = j === run.length - 2;
+        const isShortFinalYaa =
+          totalArabicLetters <= 3 &&
+          isBeforeFinal &&
+          right === lastArabicCluster &&
+          (right.base === 'ي' || right.base === 'ى');
 
         if (SEEN_SET.has(left.base)) {
           priority = 9;
+        } else if (isShortFinalYaa) {
+          // Short <=3-letter words ending in ي/ى (ففي، على، حتى) should not claim tier 1/2
+          // ahead of longer words on the line; keep them at tier-3 last resort.
+          priority = 3;
         } else if (isBeforeFinal && TOP_FINAL.has(right.base)) {
           priority = 9;
         } else if (SAD_SET.has(left.base)) {
@@ -150,22 +161,16 @@ export function findBestKashidaSlot(word: string): KashidaSlot | null {
         }
 
         if (priority > 0) {
-          if (
-            best === null ||
-            priority > best.priority ||
-            (priority === best.priority && left.end > best.insertAt)
-          ) {
-            best = {
-              insertAt: left.end,
-              priority,
-              tier: priority >= 9 ? 1 : priority >= 7 ? 2 : 3,
-            };
-          }
+          slots.push({
+            insertAt: left.end,
+            priority,
+            tier: priority >= 9 ? 1 : priority >= 7 ? 2 : 3,
+          });
         }
       }
     } else {
       // run.length === 2: a secondary slot in >=4-letter words (e.g. جديد، تاريخ، قانون، توازن);
-      // in shorter words (في، عن، كان) the last resort, unless the word opens with
+      // in shorter words (كان) the last resort, unless the word opens with
       // Seen/Sheen/Sad/Dad/Tah/Zah (شح، شرط، سرع).
       const left = run[0]!;
       const right = run[1]!;
@@ -179,6 +184,11 @@ export function findBestKashidaSlot(word: string): KashidaSlot | null {
 
       const isSeenOrSad = SEEN_SET.has(left.base) || SAD_SET.has(left.base);
       const shortWord = totalArabicLetters < 4;
+      // Plain 2-letter words (في، عن، بل، كل، من) break visually under a flat U+0640 Tatweel
+      // and are left to OpenType swashes (e.g. Kaf jalt/cswh) unless opened by Seen/Sad.
+      if (totalArabicLetters === 2 && !isSeenOrSad) {
+        continue;
+      }
       // In Naskh, avoid elongating a short 2-letter join directly into Raa/Zay (ر/ز)
       // unless preceded by Seen/Sheen/Sad/Dad/Tah/Zah (e.g. شـروط is fine, قـرآن is avoided).
       if ((right.base === 'ر' || right.base === 'ز') && !isSeenOrSad) {
@@ -194,21 +204,23 @@ export function findBestKashidaSlot(word: string): KashidaSlot | null {
         priority = 6;
       }
 
-      if (
-        best === null ||
-        priority > best.priority ||
-        (priority === best.priority && left.end > best.insertAt)
-      ) {
-        best = {
-          insertAt: left.end,
-          priority,
-          tier: priority >= 6 ? 2 : 3,
-        };
-      }
+      slots.push({
+        insertAt: left.end,
+        priority,
+        tier: priority >= 6 ? 2 : 3,
+      });
     }
   }
 
-  return best;
+  slots.sort((a, b) => b.priority - a.priority || b.insertAt - a.insertAt);
+  return slots.slice(0, limit);
+}
+
+/**
+ * Returns the highest-priority Naskh Kashida insertion slot for an Arabic word.
+ */
+export function findBestKashidaSlot(word: string): KashidaSlot | null {
+  return findKashidaSlots(word, 1)[0] ?? null;
 }
 
 /**

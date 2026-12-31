@@ -23,17 +23,18 @@ describe('naskh-rules', () => {
     expect(injectedWasalat).not.toContain('ال\u0640');
   });
 
-  it('stretches short words only as the last resort, Seen/Sad openers excepted', () => {
-    for (const [word, out] of [
-      ['في', 'ف\u0640ي'],
-      ['عن', 'ع\u0640ن'],
-      ['بل', 'ب\u0640ل'],
-      ['كان', 'ك\u0640ان'],
-    ] as const) {
+  it('skips plain 2-letter words for Tatweel while keeping Seen/Sad openers and 3-letter fallbacks', () => {
+    for (const word of ['في', 'عن', 'بل', 'كل', 'من', 'إلى']) {
+      expect(findBestKashidaSlot(word), word).toBeNull();
+    }
+    for (const word of ['كان', 'ففي', 'على', 'حتى']) {
       const slot = findBestKashidaSlot(word);
       expect(slot?.tier, word).toBe(3);
-      expect(injectTatweels(word, slot!.insertAt, 1)).toBe(out);
     }
+    // Longer words ending in ي/ى and Seen/Sheen openers keep their high priority
+    expect(findBestKashidaSlot('العالمي')?.tier).toBe(1);
+    expect(findBestKashidaSlot('نسي')?.tier).toBe(1);
+
     const shuh = findBestKashidaSlot('شح');
     expect(shuh?.tier).toBe(2);
     expect(injectTatweels('شح', shuh!.insertAt, 1)).toBe('ش\u0640ح');

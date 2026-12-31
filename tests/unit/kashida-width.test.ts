@@ -67,13 +67,28 @@ describe('width-based Kashida limit', () => {
     expect(prepare(narrow, { maxKashidaWidth: 0 })).toHaveLength(0);
   });
 
-  it('generates enough Tatweels for a larger em limit in the narrowest Tatweel', () => {
-    // 0.076em at 16px: a fixed 16-Tatweel ceiling would stop at 19.5px, under 2em = 32px
+  it('generates enough Tatweels for a larger em limit in narrow and ultra-narrow Tatweels', () => {
+    // 0.076em at 16px (Readex Pro / Cairo): reaches 2em = 32px in expansive mode
     tatweelPx.narrowest = 1.216;
     const narrowest: StyleProfile = { ...baseProfile, fontFamily: 'Narrowest', styleSignature: 'narrowest' };
     const expansive = prepare(narrowest, { stretchStyle: 'expansive' });
     expect(Math.max(...expansive.map((o) => o.deltaWidth))).toBeGreaterThan(31);
-    expect(prepare(narrowest)).toHaveLength(16); // default 1.25em: batch size unchanged
+    expect(prepare(narrowest)).toHaveLength(16);
+
+    // 0.0367em at 27px (Sakkal Majalla: 0.99px/tatweel): passes monotonicity and reaches 2em = 54px
+    tatweelPx.majalla = 0.99;
+    const majalla: StyleProfile = {
+      ...baseProfile,
+      font: '27px Sakkal Majalla',
+      fontSize: '27px',
+      fontFamily: 'Sakkal Majalla',
+      styleSignature: 'majalla',
+    };
+    const majallaCompact = prepare(majalla);
+    expect(majallaCompact.length).toBeGreaterThan(30);
+    expect(Math.max(...majallaCompact.map((o) => o.deltaWidth))).toBeGreaterThan(33);
+    const majallaExpansive = prepare(majalla, { stretchStyle: 'expansive' });
+    expect(Math.max(...majallaExpansive.map((o) => o.deltaWidth))).toBeGreaterThan(53);
   });
 
   it('interpolates the count-based penalty ladder and keeps it convex', () => {
