@@ -5,15 +5,15 @@ export interface LetterCluster {
 }
 
 export const DUAL_JOIN = new Set(
-  'بتثجحخسشصضطظعغفقكلمنهيئپچژکگی'.split('')
+  'بتثجحخسشصضطظعغفقكلمنهيئپچکگیٹںھہ'.split('')
 );
 
-export const RIGHT_JOIN = new Set('اأإآٱدذرزوؤةى'.split(''));
+export const RIGHT_JOIN = new Set('اأإآٱدذرزوؤةىژڈڑۀۂۃےۓ'.split(''));
 
 export const ALEF_SET = new Set('اأإآٱ'.split(''));
 
 export const ARABIC_LETTER_RE =
-  /[\u0621-\u064A\u0671\u067E\u0686\u0698\u06A9\u06AF\u06CC]/;
+  /[\u0621-\u064A\u0671\u0679\u067E\u0686\u0688\u0691\u0698\u06A9\u06AF\u06BA\u06BE\u06C0-\u06C3\u06CC\u06D2\u06D3]/;
 
 export const COMBINING_MARK_RE = /[\u064B-\u065F\u0670\u06D6-\u06ED]/;
 

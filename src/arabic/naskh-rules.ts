@@ -16,12 +16,15 @@ export interface KashidaSlot {
 }
 
 const TATWEEL = 'ـ';
+const ZWNJ = '‌';
 const SEEN_SET = new Set(['س', 'ش']);
 const SAD_SET = new Set(['ص', 'ض', 'ط', 'ظ']);
-const TOOTH_SET = new Set(['ب', 'ت', 'ث', 'ن', 'ي']);
-const REH_SET = new Set(['ر', 'ز']);
-const HIGH_FINAL = new Set('ةهتثبيىكفقشسصضطظعغحخج'.split(''));
-const TOP_FINAL = new Set('ةهتثبيىكفق'.split(''));
+const TOOTH_SET = new Set(['ب', 'ت', 'ث', 'ن', 'ي', 'پ', 'ٹ', 'ی']);
+const REH_SET = new Set(['ر', 'ز', 'ژ', 'ڑ']);
+const FINAL_YAA_SET = new Set(['ي', 'ى', 'ی', 'ے']);
+const HIGH_FINAL = new Set('ةهتثبيىكفقشسصضطظعغحخجپچکگیٹںھہۀۂۃےۓ'.split(''));
+const TOP_FINAL = new Set('ةهتثبيىكفقپکگیٹہھۀۂۃےۓ'.split(''));
+const PERSIAN_ZWNJ_PREFIXES = new Set(['می', 'نمی']);
 
 const CONJ_PROCLITICS = new Set(['و', 'ف']);
 const PREP_PROCLITICS = new Set(['ب', 'ك', 'ل']);
@@ -149,10 +152,23 @@ export function findKashidaSlots(word: string, limit = 2): KashidaSlot[] {
 
   const lastArabicCluster = arabicClusters[totalArabicLetters - 1]!;
   const isAllah = endsInAllah(arabicClusters);
+  const clusterIndex = new Map<LetterCluster, number>();
+  clusters.forEach((c, idx) => clusterIndex.set(c, idx));
   const slots: KashidaSlot[] = [];
 
   for (const run of runs) {
     if (run.length < 2) {
+      continue;
+    }
+
+    // Skip Persian ZWNJ present/continuous prefixes (می‌ / نمی‌) when followed by a stem,
+    // so elongation lands in the stem (می‌خواهم، نمی‌دانم) instead of the prefix.
+    const runEndIdx = clusterIndex.get(run[run.length - 1]!) ?? -1;
+    if (
+      runEndIdx >= 0 &&
+      clusters[runEndIdx + 1]?.base === ZWNJ &&
+      PERSIAN_ZWNJ_PREFIXES.has(run.map((c) => c.base).join(''))
+    ) {
       continue;
     }
 
@@ -182,7 +198,7 @@ export function findKashidaSlots(word: string, limit = 2): KashidaSlot[] {
           totalArabicLetters <= 3 &&
           isBeforeFinal &&
           right === lastArabicCluster &&
-          (right.base === 'ي' || right.base === 'ى');
+          FINAL_YAA_SET.has(right.base);
         const afterRight = j + 2 < run.length ? run[j + 2]! : null;
         // Shift before a tooth+Raa/Zay pair (خبر -> خـبر، حبر -> حـبر) only when the
         // preceding letter is not itself a tooth, so كبير/منير never split between بـي/نـي.
@@ -249,9 +265,9 @@ export function findKashidaSlots(word: string, limit = 2): KashidaSlot[] {
       if (totalArabicLetters === 2 && !isSeenOrSad) {
         continue;
       }
-      // In Naskh, avoid elongating a short 2-letter join directly into Raa/Zay (ر/ز)
+      // In Naskh, avoid elongating a short 2-letter join directly into Raa/Zay/Zhe/Rreh
       // unless preceded by Seen/Sheen/Sad/Dad/Tah/Zah (e.g. شـروط is fine, قـرآن is avoided).
-      if ((right.base === 'ر' || right.base === 'ز') && !isSeenOrSad) {
+      if (REH_SET.has(right.base) && !isSeenOrSad) {
         continue;
       }
 

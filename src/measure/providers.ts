@@ -97,6 +97,22 @@ export const LIGATURE_JUMP_RATIO = 1.5;
 export const LIGATURE_BREAK_PENALTY = 12;
 
 /**
+ * Fonts where flat horizontal U+0640 Tatweels break legibility:
+ * - Sloped Nastaliq / Shekasteh styles (Nastaliq, Gulzar, Farisi, Urdu Typesetting) whose
+ *   diagonal cascades are torn apart by flat horizontal bars.
+ * - Toothless-Sin Ruqʿah styles (Waseem, Rakkas) where a horizontal Tatweel becomes
+ *   visually indistinguishable from toothless س / ش even in Arabic prose.
+ * Skip U+0640 Tatweel elongation for these families and fall back to word spacing
+ * (OpenType alternate features such as jalt/swsh remain available if enabled).
+ */
+const TATWEEL_INCOMPATIBLE_FONT_RE =
+  /nasta['’ʻʿ]?l(?:ee|i|ī)q(?:ue)?|shekasteh|gulzar|farisi|urdu\s+typesetting|waseem|rakkas/i;
+
+export function isTatweelIncompatibleFont(fontFamily: string): boolean {
+  return TATWEEL_INCOMPATIBLE_FONT_RE.test(fontFamily);
+}
+
+/**
  * Detects whether inserting the first Tatweel (`Δ1 = w(1) - w(0)`) jumps disproportionately
  * more than the second Tatweel (`Δ2 = w(2) - w(1)`), indicating a broken font ligature
  * (e.g. `في`, `لم`, `صر`, `محمد` in traditional Naskh fonts).
@@ -488,9 +504,13 @@ export function prepareStyledTokens(
       };
       candidateCache.set(token.raw, cands);
     }
+    const skipTatweel =
+      isTatweelIncompatibleFont(token.profile.fontFamily) ||
+      (token.fragments ?? []).some((f) => isTatweelIncompatibleFont(f.profile.fontFamily));
+    const effectiveCands = skipTatweel ? { ...cands, tatweel: [] } : cands;
     const base = unitsFor(token, token.raw, null);
-    const tatweel = cands.tatweel.map((c) => unitsFor(token, c.measureText, null));
-    const feature = cands.feature.map((list, t) =>
+    const tatweel = effectiveCands.tatweel.map((c) => unitsFor(token, c.measureText, null));
+    const feature = effectiveCands.feature.map((list, t) =>
       featureDisabledFor(token, featureTags[t]!)
         ? []
         : list.map((c) => unitsFor(token, c.measureText, featureTags[t]!))
@@ -501,7 +521,7 @@ export function prepareStyledTokens(
     const hang = hanging ? hangUnits(token, contexts[tokenIdx]!) : null;
     if (hang?.lead) request([hang.lead]);
     if (hang?.trail) request([hang.trail]);
-    return { cands, base, tatweel, feature, hang };
+    return { cands: effectiveCands, base, tatweel, feature, hang };
   });
 
   const widthsBySig = new Map<string, Map<string, number>>();

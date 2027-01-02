@@ -23,14 +23,14 @@
   </p>
 </div>
 
-Modern browsers lack native `text-justify: kashida`, so `text-align: justify` on Arabic text only stretches inter-word spaces and leaves jarring white rivers. `kashida-justify` shifts line slack into orthographically valid intra-word cursive connections (`U+0640` Tatweel and optional OpenType alternates) while keeping selection, copy/paste, find-in-page, and screen readers untouched.
+Modern browsers lack native `text-justify: kashida`, so `text-align: justify` on Arabic-script text (Arabic, Persian, and Urdu) only stretches inter-word spaces and leaves jarring white rivers. `kashida-justify` shifts line slack into orthographically valid intra-word cursive connections (`U+0640` Tatweel and optional OpenType alternates) while keeping selection, copy/paste, find-in-page, and screen readers untouched.
 
 ---
 
 ## Features
 
 - **Global Knuth–Plass Line Breaking**: Optimizes line breaks across the entire paragraph with TeX-style fitness classes, adjacency demerits, and short-last-line demerits. Offers two stretch styles: `compact` for restrained, near-invisible prose justification, and `expansive` for visible, staggered calligraphic rhythm.
-- **Orthographic Naskh Slot Rules**: Respects Arabic cursive joining rules, protects mandatory *Lam–Alef* (`لا`) ligatures, the name of Allah (`الله`), and leading `ال`, places `U+0640` strictly after combining diacritics (*Tashkeel*), and caps per-word elongation by `em` width (`maxKashidaWidth`) so narrow- and wide-Tatweel fonts stretch consistently.
+- **Orthographic Naskh Slot Rules**: Respects Arabic, Persian, and Urdu cursive joining rules (including `پ`, `چ`, `ژ`, `ک`, `گ`, `ی`, `ٹ`, `ڈ`, `ڑ`, `ھ`, `ہ`, `ے`), skips Persian ZWNJ (`U+200C`) prefixes (`می‌`, `نمی‌`) to stretch the stem, honors author-written `U+0640`, protects mandatory *Lam–Alef* (`لا`) ligatures, the name of Allah (`الله`), and leading `ال`, places `U+0640` strictly after combining diacritics (*Tashkeel*), and caps per-word elongation by `em` width (`maxKashidaWidth`) so narrow- and wide-Tatweel fonts stretch consistently.
 - **DOM-Clean `C-DOM` Rendering**: Separates the visual layer (`aria-hidden="true"`, `inert`) from a transparent, pure-inline interactive layer (`color: transparent`, `margin-inline-end` spacers). Text selection, clipboard copy, `Ctrl+F`/`Cmd+F` search, screen-reader flow, and rich inline elements (`<a>`, `<strong>`, `<code>`, `<br>`, atomic nodes) remain intact. Automatically falls back to `single-dom` (with `copy`/`dragstart` Tatweel stripping) for `line-clamp` containers.
 - **Clip-Aware Hanging Punctuation**: Optically hangs stops, commas, colons, and outer quotes/brackets past the measure edges (`hangingPunctuation: true` by default), clamped to the nearest clipping ancestor or viewport so nothing is clipped or triggers scrollbars.
 - **Explicit OpenType Alternates**: Optionally pass `alternateFeatures` (e.g. `['jalt', 'cswh', 'salt']`) to test per-word calligraphic alternates balanced against Kashida via escalating per-line repeat penalties (or capped explicitly with `maxAlternatesPerLine`). Never sniffs or guesses unlisted font features.
@@ -134,7 +134,7 @@ import {
 | `stretchStyle` | `'compact' \| 'expansive'` | `'compact'` | Restrained prose packing (`'compact'`) vs. ~13% per-line elongation budget for visible calligraphic rhythm (`'expansive'`). |
 | `hangingPunctuation` | `boolean` | `true` | Clip-aware optical hanging punctuation at line edges. |
 | `maxKashidaWidth` | `number` | `1.25` (`2` in `expansive`) | Maximum per-word elongation via `U+0640` in `em`. |
-| `maxTatweelsPerWord` | `number` | derived (16 / 26, max 40) | Hard upper bound on `U+0640` characters generated per word. |
+| `maxTatweelsPerWord` | `number` | derived (min 16, max 60) | Hard upper bound on `U+0640` characters generated per word. |
 | `maxGentleSpaceRatio` | `number` | `1.22` | Space multiplier threshold before cubic badness penalties apply (only lines with nothing left to elongate widen their spaces). |
 | `minSpaceRatio` | `number` | `0.88` | Narrowest an inter-word space may become. Up to 12% of each space is given up nearly free, so the kashida remainder tightens spaces instead of widening them. Lower values (e.g. `0.5`) also fit extra words by tighter spaces, for denser setting with less kashida; `1` disables compression. |
 | `alternateFeatures` | `string \| string[]` | `undefined` | Explicit OpenType feature tags (e.g. `['jalt', 'cswh']`) to try per word. |
@@ -182,7 +182,8 @@ This generates two unpacked extension folders:
 
 - **Event listeners**: In `c-dom` mode, inline children (`<a>`, `<strong>`, etc.) are cloned into the interactive layer. Attach click or custom handlers to the host paragraph via event delegation rather than directly to child nodes before calling `justify()`.
 - **External DOM mutations**: Call `controller.destroy()` before mutating a justified paragraph's DOM externally, or wrap dynamic framework-managed content in `<kashida-text>`.
-- **Directionality**: Always ensure Arabic paragraphs carry `dir="rtl"` (or CSS `direction: rtl`).
+- **Directionality**: Always ensure Arabic-script paragraphs carry `dir="rtl"` (or CSS `direction: rtl`).
+- **Persian, Urdu & Sloped Scripts**: Persian and Urdu work best with Naskh or modern sans-serif fonts (e.g., Vazirmatn, Noto Naskh Arabic, Lateef, Scheherazade New). Sloped Nastaliq/Shekasteh fonts (e.g., Noto Nastaliq Urdu, Gulzar, Farisi, Urdu Typesetting) and toothless-*Sin* Ruqʿah fonts (Waseem, Rakkas) automatically skip horizontal `U+0640` Tatweels and fall back to word spacing—OpenType `alternateFeatures` (`jalt`/`swsh`) remain available when the font provides them.
 
 ---
 
