@@ -165,4 +165,51 @@ describe('naskh-rules', () => {
       expect(injectTatweels(word, slot.insertAt, 1)).toBe(expected);
     }
   });
+
+  it('extends an author-written U+0640 Tatweel instead of opening a second slot', () => {
+    for (const [word, expected] of [
+      ['كــتاب', 'كـــتاب'],
+      ['الكتــابة', 'الكتـــابة'],
+    ] as const) {
+      const slot = findBestKashidaSlot(word);
+      expect(slot?.tier, word).toBe(1);
+      expect(injectTatweels(word, slot!.insertAt, 1), word).toBe(expected);
+    }
+    // Standalone Tatweels not between joined letters do not count as a slot
+    expect(findBestKashidaSlot('ـــ')).toBeNull();
+  });
+
+  it('offers a tier-3 fallback before Lam-Alef in >=4-letter words while keeping فلا/بلا closed', () => {
+    for (const word of ['فلا', 'بلا']) {
+      expect(findBestKashidaSlot(word), word).toBeNull();
+    }
+    for (const [word, expected] of [
+      ['هلال', 'هـلال'],
+      ['كلام', 'كـلام'],
+      ['بلاد', 'بـلاد'],
+      ['فلاح', 'فـلاح'],
+    ] as const) {
+      const slot = findBestKashidaSlot(word);
+      expect(slot?.tier, word).toBe(3);
+      expect(injectTatweels(word, slot!.insertAt, 1), word).toBe(expected);
+    }
+  });
+
+  it('shifts before non-tooth + tooth + Raa/Zay without splitting tooth-to-tooth pairs', () => {
+    for (const [word, expected] of [
+      ['خبر', 'خـبر'],
+      ['حبر', 'حـبر'],
+      ['جبر', 'جـبر'],
+      ['عبر', 'عـبر'],
+      ['كبر', 'كـبر'],
+      ['الأخيرة', 'الأخـيرة'],
+    ] as const) {
+      const slot = findBestKashidaSlot(word);
+      expect(slot?.tier, word).toBe(2);
+      expect(injectTatweels(word, slot!.insertAt, 1), word).toBe(expected);
+    }
+    // Consecutive teeth (بـي / نـي) must not be split
+    expect(injectTatweels('كبير', findBestKashidaSlot('كبير')!.insertAt, 1)).toBe('كبيـر');
+    expect(injectTatweels('منير', findBestKashidaSlot('منير')!.insertAt, 1)).toBe('منيـر');
+  });
 });

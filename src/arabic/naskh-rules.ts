@@ -1,6 +1,8 @@
 import {
   ALEF_SET,
   ARABIC_LETTER_RE,
+  DUAL_JOIN,
+  RIGHT_JOIN,
   extractCursiveRuns,
   hasArabicLetter,
   parseClusters,
@@ -13,8 +15,11 @@ export interface KashidaSlot {
   tier: 1 | 2 | 3;
 }
 
+const TATWEEL = 'ـ';
 const SEEN_SET = new Set(['س', 'ش']);
 const SAD_SET = new Set(['ص', 'ض', 'ط', 'ظ']);
+const TOOTH_SET = new Set(['ب', 'ت', 'ث', 'ن', 'ي']);
+const REH_SET = new Set(['ر', 'ز']);
 const HIGH_FINAL = new Set('ةهتثبيىكفقشسصضطظعغحخج'.split(''));
 const TOP_FINAL = new Set('ةهتثبيىكفق'.split(''));
 
@@ -91,7 +96,42 @@ export function findKashidaSlots(word: string, limit = 2): KashidaSlot[] {
   }
 
   const clusters = parseClusters(word);
-  const arabicClusters = clusters.filter((c) => ARABIC_LETTER_RE.test(c.base));
+
+  // Priority 1: if the author already placed a U+0640 Tatweel between two joined letters
+  // (e.g. كــتاب، الكتــابة), extend that exact stroke rather than opening a second one.
+  if (word.includes(TATWEEL)) {
+    const authorSlots: KashidaSlot[] = [];
+    for (let i = 0; i < clusters.length; i++) {
+      if (clusters[i]!.base !== TATWEEL) continue;
+      let endIdx = i;
+      while (endIdx + 1 < clusters.length && clusters[endIdx + 1]!.base === TATWEEL) {
+        endIdx++;
+      }
+      const prev = clusters[i - 1];
+      const next = clusters[endIdx + 1];
+      if (
+        prev &&
+        next &&
+        DUAL_JOIN.has(prev.base) &&
+        (DUAL_JOIN.has(next.base) || RIGHT_JOIN.has(next.base))
+      ) {
+        authorSlots.push({
+          insertAt: clusters[endIdx]!.end,
+          priority: 10,
+          tier: 1,
+        });
+      }
+      i = endIdx;
+    }
+    if (authorSlots.length > 0) {
+      authorSlots.sort((a, b) => b.insertAt - a.insertAt);
+      return authorSlots.slice(0, limit);
+    }
+  }
+
+  const arabicClusters = clusters.filter(
+    (c) => c.base !== TATWEEL && ARABIC_LETTER_RE.test(c.base)
+  );
   const totalArabicLetters = arabicClusters.length;
 
   if (totalArabicLetters < 2) {
@@ -143,6 +183,22 @@ export function findKashidaSlots(word: string, limit = 2): KashidaSlot[] {
           isBeforeFinal &&
           right === lastArabicCluster &&
           (right.base === 'ي' || right.base === 'ى');
+        const afterRight = j + 2 < run.length ? run[j + 2]! : null;
+        // Shift before a tooth+Raa/Zay pair (خبر -> خـبر، حبر -> حـبر) only when the
+        // preceding letter is not itself a tooth, so كبير/منير never split between بـي/نـي.
+        const isBeforeToothReh =
+          afterRight !== null &&
+          !TOOTH_SET.has(left.base) &&
+          TOOTH_SET.has(right.base) &&
+          REH_SET.has(afterRight.base);
+        // Last-resort slot before a Lam-Alef in >=4-letter words (هلال -> هـلال، كلام -> كـلام).
+        const isBeforeLamAlefFallback =
+          totalArabicLetters >= 4 &&
+          run.length === 3 &&
+          j === 0 &&
+          right.base === 'ل' &&
+          afterRight !== null &&
+          ALEF_SET.has(afterRight.base);
 
         if (SEEN_SET.has(left.base)) {
           priority = 9;
@@ -152,12 +208,16 @@ export function findKashidaSlots(word: string, limit = 2): KashidaSlot[] {
           priority = 3;
         } else if (isBeforeFinal && TOP_FINAL.has(right.base)) {
           priority = 9;
+        } else if (isBeforeToothReh) {
+          priority = 8;
         } else if (SAD_SET.has(left.base)) {
           priority = 7;
         } else if (isBeforeFinal) {
           priority = 7;
         } else if (run.length >= 4) {
           priority = 5;
+        } else if (isBeforeLamAlefFallback) {
+          priority = 3;
         }
 
         if (priority > 0) {
